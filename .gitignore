@@ -13,3 +13,6 @@ dist/
 *run.sh
 *.spec
 llmsa.log
+openspec/
+.opencode/
+.claude/

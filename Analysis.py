@@ -6,6 +6,7 @@ import logging
 from llmtools.Agent import BasicAssistant
 from tools import TraceSlice, ParseBugReport
 from tools.DoxygenParser import DoxygenParser
+from tools.TreeSitterSummarizer import TreeSitterSummarizer, detect_language
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -128,6 +129,12 @@ def main():
     parser.add_argument('--output', '-o', default='analysis_result.json', help='Output file (JSON for assistant, Text for prompt)')
     parser.add_argument('--parser-output', '-s', default='function_summary.json', help='Path to function summary JSON (doxyparse output)')
     
+    # Parser selection
+    parser.add_argument('--parser', choices=['doxygen', 'tree-sitter'], default='doxygen',
+                        help='Parsing backend: "doxygen" (default) or "tree-sitter"')
+    parser.add_argument('--language', '-l', choices=['c', 'cpp', 'go', 'python', 'java'], default='c',
+                        help='Language for tree-sitter parser (default: c)')
+
     # Doxyparse arguments
     parser.add_argument('--doxyparse', help='Path to doxyparse executable')
     parser.add_argument('--doxyparse-nopre', help='Path to doxyparse-no-pre executable')
@@ -157,7 +164,15 @@ def main():
 
     # 2. Run Parser if needed (Common for both modes)
     if args.force_parse or not os.path.exists(args.parser_output):
-        if not args.doxyparse:
+        if args.parser == 'tree-sitter':
+            logger.info(f"Running TreeSitterSummarizer (language={args.language})...")
+            try:
+                summarizer = TreeSitterSummarizer(language=args.language)
+                summarizer.process(args.source, args.parser_output)
+            except Exception as e:
+                logger.error(f"Tree-sitter parsing failed: {e}")
+                sys.exit(1)
+        elif not args.doxyparse:
             if not os.path.exists(args.parser_output):
                 logger.error("Parser output (function summary) not found and --doxyparse not provided.")
                 sys.exit(1)

@@ -75,13 +75,14 @@ class AnalysisOrchestrator:
             )
 
             try:
-                code = slicer.slice_bug(bug_info)
+                sliced = slicer.slice_bug(bug_info)
+                code = sliced.to_prompt_text()
                 defect_desc = prompt_builder.get_defect_description(bug_info.weak)
 
-                lines_of_code = len(code.split("\n"))
-                if lines_of_code > 100:
+                total_lines = sliced.total_lines()
+                if total_lines > 100:
                     logger.warning(
-                        f"Code snippet is long ({lines_of_code} lines)"
+                        f"Code snippet is long ({total_lines} lines)"
                     )
 
                 result_text = assistant.analysis(defect_desc, code)
@@ -160,7 +161,8 @@ class AnalysisOrchestrator:
             )
 
             try:
-                code = slicer.slice_bug(bug_info)
+                sliced = slicer.slice_bug(bug_info)
+                code = sliced.to_prompt_text()
                 defect_desc = prompt_builder.get_defect_description(bug_info.weak)
                 analysis_request = prompt_builder.build_analysis_request(
                     defect_desc, code

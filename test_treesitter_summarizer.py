@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from tools.TreeSitterSummarizer import (
+from SourceSummarizer.treesitter import (
     TreeSitterSummarizer,
     find_structure_by_line,
     find_structures_by_line,

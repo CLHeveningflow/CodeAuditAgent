@@ -1,5 +1,5 @@
 import unittest
-from tools.DoxygenParser import DoxygenParser
+from SourceSummarizer.doxygen import DoxygenParser
 
 class TestDoxygenParser(unittest.TestCase):
     def test_parse_text(self):

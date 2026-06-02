@@ -6,20 +6,30 @@ from .base import PipelineState
 from .source_parser import SourceParserAgent
 from .report_parser import ReportParserAgent
 from .code_slicer import CodeSlicerAgent
-from .llm_audit import PromptBuilderAgent
+from .llm_audit import LLMAuditAgent
 from .report_generator import ReportGenerator
-from llmtools.Agent import BasicAssistant
 
 logger = logging.getLogger(__name__)
 
 
 class AnalysisOrchestrator:
+    """5 阶段流水线编排器。
+
+    串联 SourceParser → ReportParser → CodeSlicer → LLMAudit → ReportGenerator。
+    支持两种运行模式：assistant（含 LLM 调用）和 prompt-only（仅生成 Prompt）。
+    """
 
     def __init__(self, state: PipelineState):
         self.state = state
 
     def run(self) -> PipelineState:
-        s = self.state
+        """执行完整 5 阶段流水线。
+
+        依次运行：源码摘要 → 报告解析 → 代码切片 → LLM 审计 → 报告生成。
+
+        Returns:
+            更新后的 PipelineState，含 processed_count、result_count、errors。
+        """
 
         # ---- Stage 1: Source Summarization ----
         logger.info("=== Stage 1: Source Summarization ===")
@@ -37,18 +47,12 @@ class AnalysisOrchestrator:
         slicer = CodeSlicerAgent(s)
         s = slicer.run()
 
-        # ---- Stage 4: LLM Audit (per-bug loop) ----
+        # ---- Stage 4: LLM Audit ----
         logger.info("=== Stage 4: LLM Audit ===")
         s.current_stage = 4
-        prompt_builder = PromptBuilderAgent(s)
 
-        assistant = BasicAssistant(
-            llm_openai_model=s.llm_model_config,
-            prompts_path=s.prompts_path,
-            bug_report=s.bug_report_path,
-            weakness_des=s.weakness_des,
-            skip_weakness=s.skip_weakness or BasicAssistant.SKIP_WEAKNESS,
-        )
+        audit_agent = LLMAuditAgent(s)
+        audit_agent._setup(slicer)
 
         if s.bugid:
             bug_infos = [b for b in s.bug_infos if b.id == s.bugid]
@@ -62,7 +66,7 @@ class AnalysisOrchestrator:
         logger.info(f"Processing {len(bug_infos)} bugs")
 
         for i, bug_info in enumerate(bug_infos):
-            if prompt_builder.should_skip(bug_info.weak):
+            if audit_agent.prompt_builder.should_skip(bug_info.weak):
                 continue
             if s.limit and s.processed_count >= s.limit:
                 logger.info(f"Limit of {s.limit} bugs reached. Stopping.")
@@ -76,23 +80,8 @@ class AnalysisOrchestrator:
 
             try:
                 sliced = slicer.slice_bug(bug_info)
-                code = sliced.to_prompt_text()
-                defect_desc = prompt_builder.get_defect_description(bug_info.weak)
-
-                total_lines = sliced.total_lines()
-                if total_lines > 100:
-                    logger.warning(
-                        f"Code snippet is long ({total_lines} lines)"
-                    )
-
-                result_text = assistant.analysis(defect_desc, code)
-                report_gen.add_result(
-                    bug_id=bug_info.id,
-                    weakness=bug_info.weak,
-                    description=defect_desc,
-                    code_snippet=code,
-                    analysis_result=result_text,
-                )
+                result = audit_agent.audit_one(bug_info, sliced)
+                report_gen.add_result(result)
             except Exception as e:
                 logger.error(f"Error processing bug {bug_info.id}: {e}")
                 s.errors.append({"bug_id": bug_info.id, "error": str(e)})
@@ -127,7 +116,10 @@ class AnalysisOrchestrator:
 
         logger.info("=== Prompt-only: Generating prompts ===")
         s.current_stage = 4
-        prompt_builder = PromptBuilderAgent(s)
+
+        audit_agent = LLMAuditAgent(s)
+        audit_agent._setup(slicer)
+        base_prompt = audit_agent.prompt_builder.load_base_prompt(base_dir)
 
         if s.bugid:
             bug_infos = [b for b in s.bug_infos if b.id == s.bugid]
@@ -136,9 +128,6 @@ class AnalysisOrchestrator:
                 return s
         else:
             bug_infos = s.bug_infos
-
-        # Load base prompt
-        base_prompt = prompt_builder.load_base_prompt(s.prompt_dir, base_dir)
 
         out_stream = sys.stdout
         if s.output_path and s.output_path != "analysis_result.json":
@@ -149,7 +138,7 @@ class AnalysisOrchestrator:
                 return s
 
         for i, bug_info in enumerate(bug_infos):
-            if prompt_builder.should_skip(bug_info.weak):
+            if audit_agent.prompt_builder.should_skip(bug_info.weak):
                 continue
             if s.limit and s.processed_count >= s.limit:
                 break
@@ -162,14 +151,15 @@ class AnalysisOrchestrator:
 
             try:
                 sliced = slicer.slice_bug(bug_info)
-                code = sliced.to_prompt_text()
-                defect_desc = prompt_builder.get_defect_description(bug_info.weak)
-                analysis_request = prompt_builder.build_analysis_request(
-                    defect_desc, code
+                defect_desc = audit_agent.prompt_builder.get_defect_description(
+                    bug_info.weak
+                )
+                user_prompt = audit_agent.prompt_builder.build_audit_prompt(
+                    sliced.to_prompt_text(), defect_desc,
                 )
                 full_prompt = (
                     f"{base_prompt}\n\n--- Bug ID: {bug_info.id} ---\n"
-                    f"{analysis_request}\n"
+                    f"{user_prompt}\n"
                 )
                 print(full_prompt, file=out_stream)
                 print("=" * 80 + "\n", file=out_stream)

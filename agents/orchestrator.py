@@ -1,13 +1,14 @@
+import logging
 import os
 import sys
-import logging
+from pathlib import Path
 
 from .base import PipelineState
 from .source_parser import SourceParserAgent
 from .report_parser import ReportParserAgent
 from .code_slicer import CodeSlicerAgent
 from .llm_audit import LLMAuditAgent
-from .report_generator import ReportGenerator
+from .report_generator import ResultWriter
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +63,12 @@ class AnalysisOrchestrator:
         else:
             bug_infos = s.bug_infos
 
-        report_gen = ReportGenerator(s)
+        writer = ResultWriter(Path(s.output_path))
         logger.info(f"Processing {len(bug_infos)} bugs")
 
         for i, bug_info in enumerate(bug_infos):
             if audit_agent.prompt_builder.should_skip(bug_info.weak):
+                writer.add_skip()
                 continue
             if s.limit and s.processed_count >= s.limit:
                 logger.info(f"Limit of {s.limit} bugs reached. Stopping.")
@@ -81,19 +83,22 @@ class AnalysisOrchestrator:
             try:
                 sliced = slicer.slice_bug(bug_info)
                 result = audit_agent.audit_one(bug_info, sliced)
-                report_gen.add_result(result)
+                writer.add(result)
             except Exception as e:
                 logger.error(f"Error processing bug {bug_info.id}: {e}")
-                s.errors.append({"bug_id": bug_info.id, "error": str(e)})
+                writer.add_error(bug_info.id, str(e))
                 continue
 
         # ---- Stage 5: Report Generation ----
         logger.info("=== Stage 5: Report Generation ===")
         s.current_stage = 5
-        report_gen.save()
+        stats = writer.save()
+        s.result_count = len(writer.results)
 
-        logger.info(f"Pipeline complete. Processed {s.processed_count} bugs, "
-                    f"{s.result_count} results, {len(s.errors)} errors.")
+        logger.info(
+            "Pipeline complete. %d processed, %d results, %d skipped, %d errors.",
+            s.processed_count, s.result_count, stats["skipped"], stats["errors"],
+        )
         return s
 
     def run_prompt_only(self) -> PipelineState:

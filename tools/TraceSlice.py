@@ -58,13 +58,15 @@ def getRealFilePath(file_path: str, source_dirc: str) -> str:
     real_file_path = file_path.replace(path, source_dirc + "__src__code__/")
     return real_file_path
 
+from pathlib import Path
+
 def getTraceFunFromBugInfo(bug_info: Bug_Info, source_dirc: str) -> list:
     trace_fun = []
+    source = Path(source_dirc)
     for traceNode in bug_info.info:
         file_path = traceNode.file
-        real_file_path = source_dirc + file_path  #getRealFilePath(file_path=file_path, source_dirc=source_dirc)
-        # 替换反斜杠和双斜杠为正斜杠
-        real_file_path = real_file_path.replace('\\', '/').replace('//', '/')
+        real_file_path = str(source / file_path)
+        real_file_path = real_file_path.replace('\\', '/')
         trace_fun.append((real_file_path, traceNode.fun, traceNode.line, traceNode.info))
     return trace_fun
 

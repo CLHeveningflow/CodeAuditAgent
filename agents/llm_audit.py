@@ -179,6 +179,7 @@ class ResponseParser:
         Returns:
             解析后的 AuditResult。
         """
+        data = self._parse_json(raw)
         return self._build_result(data, raw)
 
     def _parse_json(self, raw: str) -> dict:
@@ -362,21 +363,27 @@ class LLMAuditAgent(BaseAgent):
     # ── 主入口 ──────────────────────────────────────────────────────────
 
     def run(self) -> PipelineState:
-        """独立运行模式：自管理 slicer 和 report generator。"""
+        """独立运行模式：自管理 slicer 和 result writer。"""
+        from pathlib import Path
+
         from .code_slicer import CodeSlicerAgent
-        from .report_generator import ReportGenerator
+        from .report_generator import ResultWriter
 
         s = self.state
         slicer = CodeSlicerAgent(s)
         slicer.run()
         self._setup(slicer)
 
-        report_gen = ReportGenerator(s)
+        writer = ResultWriter(Path(s.output_path))
 
         bug_infos = self._filter_bugs()
         logger.info("Processing %d bugs", len(bug_infos))
 
         for i, bug_info in enumerate(bug_infos):
+            if self.prompt_builder.should_skip(bug_info.weak):
+                writer.add_skip()
+                continue
+
             s.processed_count += 1
             logger.info("[%d/%d] Bug %s (%s)",
                 s.processed_count, len(bug_infos), bug_info.id, bug_info.weak)
@@ -385,12 +392,12 @@ class LLMAuditAgent(BaseAgent):
                 sliced = slicer.slice_bug(bug_info)
                 result = self.audit_one(bug_info, sliced)
                 self._results.append(result)
-                report_gen.add_result(result)
+                writer.add(result)
             except Exception as e:
                 logger.error("Error processing bug %s: %s", bug_info.id, e)
-                s.errors.append({"bug_id": bug_info.id, "error": str(e)})
+                writer.add_error(bug_info.id, str(e))
 
-        report_gen.save()
+        writer.save()
         s.result_count = len(self._results)
         return s
 

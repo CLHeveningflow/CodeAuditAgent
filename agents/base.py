@@ -1,6 +1,9 @@
+import logging
 from abc import ABC, abstractmethod
 from typing import Optional
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 
 class PipelineState(BaseModel):
@@ -45,6 +48,15 @@ class PipelineState(BaseModel):
     # Orchestration
     current_stage: int = 0
     errors: list = Field(default_factory=list)
+
+    def filter_by_bugid(self, bug_infos: list) -> list:
+        """Filter a list by self.bugid, logging if nothing matches."""
+        if not self.bugid:
+            return bug_infos
+        filtered = [b for b in bug_infos if b.id == self.bugid]
+        if not filtered:
+            logger.warning("No bug found with ID: %s", self.bugid)
+        return filtered
 
 
 class BaseAgent(ABC):

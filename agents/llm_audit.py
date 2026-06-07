@@ -463,12 +463,7 @@ class LLMAuditAgent(BaseAgent):
 
     def _filter_bugs(self) -> list:
         s = self.state
-        if s.bugid:
-            bug_infos = [b for b in s.bug_infos if b.id == s.bugid]
-            if not bug_infos:
-                logger.warning("No bug found with ID: %s", s.bugid)
-            return bug_infos
-        bug_infos = s.bug_infos
+        bug_infos = s.filter_by_bugid(s.bug_infos)
         if s.limit:
             bug_infos = bug_infos[:s.limit]
         return bug_infos

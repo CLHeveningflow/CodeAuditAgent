@@ -27,13 +27,7 @@ class ReportParserAgent(BaseAgent):
             s.bug_count = 0
             return s
 
-        s.bug_infos = sarif_to_buginfo(sarif)
-
-        if s.bugid:
-            s.bug_infos = [b for b in s.bug_infos if b.id == s.bugid]
-            if not s.bug_infos:
-                logger.warning(f"No bug found with ID: {s.bugid}")
-
+        s.bug_infos = s.filter_by_bugid(sarif_to_buginfo(sarif))
         s.bug_count = len(s.bug_infos)
         logger.info(f"Parsed {s.bug_count} bugs from report")
         return s

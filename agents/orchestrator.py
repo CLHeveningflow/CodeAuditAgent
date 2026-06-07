@@ -67,9 +67,8 @@ class AnalysisOrchestrator:
         audit_agent._setup(slicer)
 
         if s.bugid:
-            bug_infos = [b for b in s.bug_infos if b.id == s.bugid]
+            bug_infos = s.filter_by_bugid(s.bug_infos)
             if not bug_infos:
-                logger.warning(f"No bug found with ID: {s.bugid}")
                 return s
         else:
             bug_infos = s.bug_infos
@@ -147,9 +146,8 @@ class AnalysisOrchestrator:
         base_prompt = audit_agent.prompt_builder.load_base_prompt(base_dir)
 
         if s.bugid:
-            bug_infos = [b for b in s.bug_infos if b.id == s.bugid]
+            bug_infos = s.filter_by_bugid(s.bug_infos)
             if not bug_infos:
-                logger.warning(f"No bug found with ID: {s.bugid}")
                 return s
         else:
             bug_infos = s.bug_infos
@@ -205,13 +203,7 @@ class AnalysisOrchestrator:
         with open(s.sarif_path, "r", encoding="utf-8") as f:
             sarif = json.load(f)
 
-        s.bug_infos = sarif_to_buginfo(sarif)
-
-        if s.bugid:
-            s.bug_infos = [b for b in s.bug_infos if b.id == s.bugid]
-            if not s.bug_infos:
-                logger.warning("No bug found with ID: %s", s.bugid)
-
+        s.bug_infos = s.filter_by_bugid(sarif_to_buginfo(sarif))
         s.bug_count = len(s.bug_infos)
         logger.info("Loaded %d bugs from SARIF", s.bug_count)
         return s

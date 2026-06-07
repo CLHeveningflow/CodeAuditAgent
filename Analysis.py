@@ -50,12 +50,16 @@ def main():
                         help='Operation mode: "assistant" (call LLM) or "prompt" (generate prompt text only)')
 
     # Path arguments
-    parser.add_argument('--source', '-c', required=True, help='Directory of source code (absolute path)')
-    parser.add_argument('--report', '-x', required=True, help='Path to bug report XML file')
+    parser.add_argument('--source', '-c', required=False, help='Directory of source code (absolute path)')
+    parser.add_argument('--report', '-x', required=False, help='Path to bug report XML file')
     parser.add_argument('--output', '-o', default='analysis_result.json',
                         help='Output file (JSON for assistant, Text for prompt)')
     parser.add_argument('--parser-output', '-s', default='function_summary.json',
                         help='Path to function summary JSON')
+    parser.add_argument('--summary', default=None,
+                        help='Path to pre-computed function_summary.json (skips Stage 1)')
+    parser.add_argument('--sarif', default=None,
+                        help='Path to pre-computed SARIF JSON (skips Stage 2)')
 
     # Parser selection
     parser.add_argument('--parser', choices=['doxygen', 'tree-sitter'], default='tree-sitter',
@@ -71,7 +75,7 @@ def main():
 
     # LLM arguments
     parser.add_argument('--model', default='DeepSeek', help='Model config name from llm.json')
-    parser.add_argument('--prompt-dir', default='prompt', help='Directory containing prompts')
+    parser.add_argument('--prompt-dir', default='prompts', help='Directory containing prompts')
 
     # Analysis arguments
     parser.add_argument('--limit', type=int, help='Limit number of bugs to process')
@@ -80,6 +84,19 @@ def main():
     parser.add_argument('--bugid', help='Process only a specific bug ID (MD5)')
 
     args = parser.parse_args()
+
+    # Validate conditional requirements
+    if not args.source:
+        parser.error("--source is required")
+    if not args.report and not args.sarif:
+        parser.error("either --report or --sarif must be provided")
+    if args.summary and not os.path.exists(args.summary):
+        logger.error(f"Summary file not found: {args.summary}")
+        sys.exit(1)
+    if args.sarif and not os.path.exists(args.sarif):
+        logger.error(f"SARIF file not found: {args.sarif}")
+        sys.exit(1)
+
     base_dir = os.path.dirname(os.path.abspath(__file__))
 
     # Load rules.json
@@ -115,9 +132,11 @@ def main():
     # Build PipelineState
     state = PipelineState(
         source_dir=args.source,
-        bug_report_path=args.report,
+        bug_report_path=args.report or "",
         output_path=args.output,
         parser_output_path=args.parser_output,
+        summary_path=args.summary,
+        sarif_path=args.sarif,
         parser_backend=args.parser,
         language=args.language,
         force_parse=args.force_parse,

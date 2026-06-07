@@ -10,6 +10,10 @@ class PipelineState(BaseModel):
     source_dir: str = ""
     bug_report_path: str = ""
     output_path: str = "analysis_result.json"
+
+    # Pre-computed intermediate files (skip Stage 1/2 when set)
+    summary_path: Optional[str] = None
+    sarif_path: Optional[str] = None
     llm_model_config: dict = Field(default_factory=dict)
     prompts_path: list = Field(default_factory=list)
     weakness_des: dict = Field(default_factory=dict)

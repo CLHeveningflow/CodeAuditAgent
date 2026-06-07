@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import sys
@@ -33,14 +34,24 @@ class AnalysisOrchestrator:
         """
 
         # ---- Stage 1: Source Summarization ----
-        logger.info("=== Stage 1: Source Summarization ===")
-        s.current_stage = 1
-        s = SourceParserAgent(s).run()
+        s = self.state
+        if s.summary_path:
+            logger.info("=== Stage 1: SKIPPED (using pre-computed summary: %s) ===", s.summary_path)
+            s.parser_output_path = s.summary_path
+        else:
+            logger.info("=== Stage 1: Source Summarization ===")
+            s.current_stage = 1
+            s = SourceParserAgent(s).run()
 
         # ---- Stage 2: Report Parsing ----
-        logger.info("=== Stage 2: Report Parsing ===")
-        s.current_stage = 2
-        s = ReportParserAgent(s).run()
+        if s.sarif_path:
+            logger.info("=== Stage 2: SKIPPED (using pre-computed SARIF: %s) ===", s.sarif_path)
+            s.current_stage = 2
+            s = self._load_sarif(s)
+        else:
+            logger.info("=== Stage 2: Report Parsing ===")
+            s.current_stage = 2
+            s = ReportParserAgent(s).run()
 
         # ---- Stage 3: Code Slicing Setup ----
         logger.info("=== Stage 3: Code Slicing ===")
@@ -106,13 +117,22 @@ class AnalysisOrchestrator:
         s = self.state
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-        logger.info("=== Stage 1: Source Summarization ===")
-        s.current_stage = 1
-        s = SourceParserAgent(s).run()
+        if s.summary_path:
+            logger.info("=== Stage 1: SKIPPED (using pre-computed summary: %s) ===", s.summary_path)
+            s.parser_output_path = s.summary_path
+        else:
+            logger.info("=== Stage 1: Source Summarization ===")
+            s.current_stage = 1
+            s = SourceParserAgent(s).run()
 
-        logger.info("=== Stage 2: Report Parsing ===")
-        s.current_stage = 2
-        s = ReportParserAgent(s).run()
+        if s.sarif_path:
+            logger.info("=== Stage 2: SKIPPED (using pre-computed SARIF: %s) ===", s.sarif_path)
+            s.current_stage = 2
+            s = self._load_sarif(s)
+        else:
+            logger.info("=== Stage 2: Report Parsing ===")
+            s.current_stage = 2
+            s = ReportParserAgent(s).run()
 
         logger.info("=== Stage 3: Code Slicing ===")
         s.current_stage = 3
@@ -175,4 +195,23 @@ class AnalysisOrchestrator:
             out_stream.close()
             logger.info(f"Prompts saved to {s.output_path}")
 
+        return s
+
+    @staticmethod
+    def _load_sarif(s: PipelineState) -> PipelineState:
+        """Load a pre-computed SARIF JSON file and convert to Bug_Info list."""
+        from tools.sarif_to_buginfo import convert as sarif_to_buginfo
+
+        with open(s.sarif_path, "r", encoding="utf-8") as f:
+            sarif = json.load(f)
+
+        s.bug_infos = sarif_to_buginfo(sarif)
+
+        if s.bugid:
+            s.bug_infos = [b for b in s.bug_infos if b.id == s.bugid]
+            if not s.bug_infos:
+                logger.warning("No bug found with ID: %s", s.bugid)
+
+        s.bug_count = len(s.bug_infos)
+        logger.info("Loaded %d bugs from SARIF", s.bug_count)
         return s

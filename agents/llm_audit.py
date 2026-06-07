@@ -12,7 +12,6 @@ import json
 import logging
 import os
 import re
-import sys
 
 from .base import BaseAgent, PipelineState
 from tools.AuditResult import AuditResult, ReasoningStep
@@ -341,133 +340,13 @@ class LLMAuditAgent(BaseAgent):
         self.prompt_builder = PromptBuilder(state)
         self.parser = ResponseParser()
         self.expander = ContextExpander()
-        self._results: list[AuditResult] = []
         self._base_dir = ""
         self._system_prompt = ""
 
-    @property
-    def backend(self):
-        """延迟初始化 LLMBackend（prompt-only 模式不需要）。"""
-        if self._backend is None:
-            self._backend = LLMBackend(self.state.llm_model_config)
-        return self._backend
-
-    def _setup(self, slicer) -> None:
-        """由 Orchestrator 注入 slicer 和预加载 system prompt。"""
-        self._slicer = slicer
-        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self._system_prompt = self.prompt_builder.load_base_prompt(base_dir)
-        if not self._system_prompt:
-            logger.warning("No prompt template loaded, LLM results may be poor")
-
-    # ── 主入口 ──────────────────────────────────────────────────────────
-
     def run(self) -> PipelineState:
-        """独立运行模式：自管理 slicer 和 result writer。"""
-        from pathlib import Path
-
-        from .code_slicer import CodeSlicerAgent
-        from .report_generator import ResultWriter
-
-        s = self.state
-        slicer = CodeSlicerAgent(s)
-        slicer.run()
-        self._setup(slicer)
-
-        writer = ResultWriter(Path(s.output_path))
-
-        bug_infos = self._filter_bugs()
-        logger.info("Processing %d bugs", len(bug_infos))
-
-        for i, bug_info in enumerate(bug_infos):
-            if self.prompt_builder.should_skip(bug_info.weak):
-                writer.add_skip()
-                continue
-
-            s.processed_count += 1
-            logger.info("[%d/%d] Bug %s (%s)",
-                s.processed_count, len(bug_infos), bug_info.id, bug_info.weak)
-
-            try:
-                sliced = slicer.slice_bug(bug_info)
-                result = self.audit_one(bug_info, sliced)
-                self._results.append(result)
-                writer.add(result)
-            except Exception as e:
-                logger.error("Error processing bug %s: %s", bug_info.id, e)
-                writer.add_error(bug_info.id, str(e))
-
-        writer.save()
-        s.result_count = len(self._results)
-        return s
-
-    # ── 单缺陷审计 ─────────────────────────────────────────────────────
-
-    def audit_one(
-        self,
-        bug_info,
-        sliced: SlicedCode,
-    ) -> AuditResult:
-        """对单个缺陷执行置信度驱动审计。"""
-        defect_desc = self.prompt_builder.get_defect_description(bug_info.weak)
-
-        # Round 1
-        result = self._call_llm(sliced, defect_desc)
-        result.bug_id = bug_info.id
-        result.weakness = bug_info.weak
-        result.rounds_used = 1
-
-        if result.confidence_pct >= CONFIDENCE_THRESHOLD:
-            return result
-
-        # Round 2: 扩展上下文
-        if sliced.total_lines() >= MAX_TOTAL_LINES:
-            logger.info(
-                "Bug %s: confidence=%d but already at %d lines, accepting result",
-                bug_info.id, result.confidence_pct, sliced.total_lines(),
-            )
-            return result
-
-        logger.info(
-            "Bug %s: confidence=%d < %d, expanding context for Round 2",
-            bug_info.id, result.confidence_pct, CONFIDENCE_THRESHOLD,
+        """Standalone not supported — use orchestrator or AuditService instead."""
+        raise NotImplementedError(
+            "LLMAuditAgent is a per-bug service object. Use AnalysisOrchestrator "
+            "for the full pipeline or AuditService for standalone audit."
         )
 
-        expanded = self.expander.expand(sliced, result.missing_info,
-                                         file_lines_cache=getattr(self, '_slicer', None) and self._slicer._file_cache)
-        if expanded is None or expanded.total_lines() >= MAX_TOTAL_LINES:
-            logger.info("Bug %s: cannot expand further, accepting Round 1 result", bug_info.id)
-            return result
-
-        result2 = self._call_llm(expanded, defect_desc, previous_result=result)
-        result2.bug_id = bug_info.id
-        result2.weakness = bug_info.weak
-        result2.rounds_used = 2
-        result2.expanded = True
-        return result2
-
-    # ── 内部方法 ────────────────────────────────────────────────────────
-
-    def _call_llm(
-        self,
-        sliced: SlicedCode,
-        defect_desc: str,
-        previous_result: AuditResult = None,
-    ) -> AuditResult:
-        user_msg = self.prompt_builder.build_audit_prompt(
-            sliced.to_prompt_text(), defect_desc,
-            previous_result=previous_result,
-        )
-        raw = self.backend.invoke(self._system_prompt, user_msg)
-        return self.parser.parse(raw)
-
-    def _filter_bugs(self) -> list:
-        s = self.state
-        bug_infos = s.filter_by_bugid(s.bug_infos)
-        if s.limit:
-            bug_infos = bug_infos[:s.limit]
-        return bug_infos
-
-    @property
-    def results(self) -> list:
-        return self._results

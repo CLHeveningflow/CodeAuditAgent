@@ -24,17 +24,12 @@ class AnalysisOrchestrator:
     def __init__(self, state: PipelineState):
         self.state = state
 
-    def run(self) -> PipelineState:
-        """执行完整 5 阶段流水线。
+    # ── 共享：Stage 1-3 ──────────────────────────────────────────────
 
-        依次运行：源码摘要 → 报告解析 → 代码切片 → LLM 审计 → 报告生成。
-
-        Returns:
-            更新后的 PipelineState，含 processed_count、result_count、errors。
-        """
-
-        # ---- Stage 1: Source Summarization ----
+    def _run_stages_1_to_3(self) -> CodeSlicerAgent:
+        """Stage 1-3: 源码摘要 → 报告解析 → 代码切片，返回 slicer。"""
         s = self.state
+
         if s.summary_path:
             logger.info("=== Stage 1: SKIPPED (using pre-computed summary: %s) ===", s.summary_path)
             s.parser_output_path = s.summary_path
@@ -43,7 +38,6 @@ class AnalysisOrchestrator:
             s.current_stage = 1
             s = SourceParserAgent(s).run()
 
-        # ---- Stage 2: Report Parsing ----
         if s.sarif_path:
             logger.info("=== Stage 2: SKIPPED (using pre-computed SARIF: %s) ===", s.sarif_path)
             s.current_stage = 2
@@ -53,11 +47,25 @@ class AnalysisOrchestrator:
             s.current_stage = 2
             s = ReportParserAgent(s).run()
 
-        # ---- Stage 3: Code Slicing Setup ----
         logger.info("=== Stage 3: Code Slicing ===")
         s.current_stage = 3
         slicer = CodeSlicerAgent(s)
-        s = slicer.run()
+        slicer.run()
+        return slicer
+
+    def run(self) -> PipelineState:
+        """执行完整 5 阶段流水线。
+
+        依次运行：源码摘要 → 报告解析 → 代码切片 → LLM 审计 → 报告生成。
+
+        Returns:
+            更新后的 PipelineState，含 processed_count、result_count、errors。
+        """
+
+        s = self.state
+
+        # ---- Stages 1-3: Source Summarization → Report Parsing → Code Slicing ----
+        slicer = self._run_stages_1_to_3()
 
         # ---- Stage 4: LLM Audit ----
         logger.info("=== Stage 4: LLM Audit ===")
@@ -66,12 +74,9 @@ class AnalysisOrchestrator:
         audit_agent = LLMAuditAgent(s)
         audit_agent._setup(slicer)
 
-        if s.bugid:
-            bug_infos = s.filter_by_bugid(s.bug_infos)
-            if not bug_infos:
-                return s
-        else:
-            bug_infos = s.bug_infos
+        bug_infos = s.filter_by_bugid(s.bug_infos)
+        if s.bugid and not bug_infos:
+            return s
 
         writer = ResultWriter(Path(s.output_path))
         logger.info(f"Processing {len(bug_infos)} bugs")
@@ -116,27 +121,8 @@ class AnalysisOrchestrator:
         s = self.state
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-        if s.summary_path:
-            logger.info("=== Stage 1: SKIPPED (using pre-computed summary: %s) ===", s.summary_path)
-            s.parser_output_path = s.summary_path
-        else:
-            logger.info("=== Stage 1: Source Summarization ===")
-            s.current_stage = 1
-            s = SourceParserAgent(s).run()
-
-        if s.sarif_path:
-            logger.info("=== Stage 2: SKIPPED (using pre-computed SARIF: %s) ===", s.sarif_path)
-            s.current_stage = 2
-            s = self._load_sarif(s)
-        else:
-            logger.info("=== Stage 2: Report Parsing ===")
-            s.current_stage = 2
-            s = ReportParserAgent(s).run()
-
-        logger.info("=== Stage 3: Code Slicing ===")
-        s.current_stage = 3
-        slicer = CodeSlicerAgent(s)
-        s = slicer.run()
+        # ---- Stages 1-3 ----
+        slicer = self._run_stages_1_to_3()
 
         logger.info("=== Prompt-only: Generating prompts ===")
         s.current_stage = 4
@@ -145,12 +131,9 @@ class AnalysisOrchestrator:
         audit_agent._setup(slicer)
         base_prompt = audit_agent.prompt_builder.load_base_prompt(base_dir)
 
-        if s.bugid:
-            bug_infos = s.filter_by_bugid(s.bug_infos)
-            if not bug_infos:
-                return s
-        else:
-            bug_infos = s.bug_infos
+        bug_infos = s.filter_by_bugid(s.bug_infos)
+        if s.bugid and not bug_infos:
+            return s
 
         out_stream = sys.stdout
         if s.output_path and s.output_path != "analysis_result.json":

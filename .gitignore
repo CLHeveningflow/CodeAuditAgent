@@ -16,3 +16,4 @@ llmsa.log
 openspec/
 .opencode/
 .claude/
+test/*

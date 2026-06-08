@@ -113,8 +113,3 @@ class ResultWriter:
             encoding="utf-8",
         )
         logger.info("Checkpoint saved to %s", checkpoint_path)
-
-
-# ── 保留旧名兼容 ──────────────────────────────────────────────────
-
-ReportGenerator = ResultWriter

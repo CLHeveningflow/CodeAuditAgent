@@ -54,13 +54,8 @@ def _map_result_to_buginfo(result: dict):
         loc = locations[0]
         pl = loc.get("physicalLocation", {})
         file_path = pl.get("artifactLocation", {}).get("uri", "")
-        region = pl.get("region", {})
-        sink_start = region.get("startLine", -1)
-        sink_end = region.get("endLine", sink_start)
     else:
         file_path = ""
-        sink_start = -1
-        sink_end = -1
 
     # codeFlows → Trace_Node list
     code_flows = result.get("codeFlows", [])
@@ -75,8 +70,6 @@ def _map_result_to_buginfo(result: dict):
     return Bug_Info(
         id=bug_id,
         file_path=file_path,
-        sink_start_line=sink_start,
-        sink_end_line=sink_end,
         weak=weakness,
         info=trace_nodes,
     )
@@ -100,13 +93,10 @@ def _map_thread_flow_location_to_trace_node(tfl: dict):
         fun = snippet.get("text", "")
 
     info_text = msg.get("text", "")
-    nesting = tfl.get("nestingLevel", 0)
-    inter = nesting > 0
 
     return Trace_Node(
         file=file_uri,
         line=line_num,
         fun=fun,
         info=info_text,
-        inter=inter,
     )

@@ -35,6 +35,9 @@ class AuditResult:
     rounds_used: int = 1                            # LLM 调用次数
     expanded: bool = False                          # 是否触发上下文扩展
     raw_response: str = ""                          # LLM 原始响应（调试用）
+    source_file: str = ""                           # 切片代码所在源文件路径
+    source_line_start: int = 0                      # 切片代码起始行号
+    source_line_end: int = 0                        # 切片代码结束行号
 
     @property
     def is_true_positive(self) -> bool:
@@ -61,4 +64,7 @@ class AuditResult:
             "missing_info": self.missing_info,
             "rounds_used": self.rounds_used,
             "expanded": self.expanded,
+            "source_file": self.source_file,
+            "source_line_start": self.source_line_start,
+            "source_line_end": self.source_line_end,
         }

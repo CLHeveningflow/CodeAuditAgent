@@ -96,6 +96,7 @@ class ResultWriter:
         fields = [
             "id", "weakness", "verdict", "confidence_pct",
             "fix_suggestion", "rounds_used", "expanded",
+            "source_file", "source_line_start", "source_line_end",
         ]
         with csv_path.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")

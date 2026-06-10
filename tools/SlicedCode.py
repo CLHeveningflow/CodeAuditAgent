@@ -82,6 +82,20 @@ class SlicedCode:
         """所有 fragment 的总行数，用于限制检查。"""
         return sum(f.line_count for f in self.fragments)
 
+    def primary_location(self) -> tuple:
+        """返回切片的主位置 (file_path, start_line, end_line)。
+
+        优先取第一个带 trace 标注的 fragment，fallback 到第一个 fragment。
+        无 fragment 时返回 ("", 0, 0)。
+        """
+        if not self.fragments:
+            return "", 0, 0
+        for frag in self.fragments:
+            if frag.trace_refs:
+                return frag.file_path, frag.start_line, frag.end_line
+        frag = self.fragments[0]
+        return frag.file_path, frag.start_line, frag.end_line
+
     # ── 扩展操作 ──────────────────────────────────────────────
 
     def _fragment_for_trace(self, trace_idx: int) -> tuple:

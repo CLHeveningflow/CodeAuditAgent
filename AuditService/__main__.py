@@ -17,6 +17,7 @@ from pathlib import Path
 
 from AuditService import AuditConfig, AuditService
 from agents.report_generator import ResultWriter
+from tools.BugCache import BugCache
 from tools.sarif_to_buginfo import convert as sarif_to_buginfo
 
 logging.basicConfig(
@@ -54,6 +55,7 @@ def main():
     parser.add_argument("--limit", type=int, default=None, help="Limit number of bugs to process")
     parser.add_argument("--skip", nargs="*", default=None, help="Override skip weakness list")
     parser.add_argument("--bugid", default=None, help="Process only a specific bug ID (MD5)")
+    parser.add_argument("--cache", default=None, help="Cache file path for resume/restart (JSON)")
     args = parser.parse_args()
 
     # ── 加载配置 ──────────────────────────────────────────────
@@ -68,7 +70,7 @@ def main():
                      args.model, list(llm_configs))
         sys.exit(1)
 
-    rules_path = BASE / "rules.json"
+    rules_path = BASE / "config" / "rules.json"
     weakness_des = {}
     if rules_path.exists():
         weakness_des = json.loads(rules_path.read_text())
@@ -104,6 +106,13 @@ def main():
     if args.limit:
         bug_infos = bug_infos[:args.limit]
 
+    # ── 缓存 ──────────────────────────────────────────────────
+
+    cache = None
+    if args.cache:
+        cache = BugCache(Path(args.cache))
+        logger.info("Cache: %d entries loaded", len(cache._data))
+
     # ── 构建 AuditService ────────────────────────────────────
 
     config = AuditConfig(
@@ -114,7 +123,7 @@ def main():
         weakness_des=weakness_des,
         skip_weakness=args.skip,
     )
-    service = AuditService(config)
+    service = AuditService(config, cache=cache)
 
     # ── 逐条审计 ─────────────────────────────────────────────
 
@@ -150,6 +159,8 @@ def main():
         stats["true_positives"], stats["false_positives"],
         stats["skipped"], stats["errors"], stats["avg_confidence_pct"],
     )
+    if cache:
+        logger.info("Cache hits: %d, total cached: %d", cache.hit_count, len(cache._data))
 
 
 if __name__ == "__main__":

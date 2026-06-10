@@ -28,9 +28,10 @@ from agents.code_slicer import CodeSlicerAgent
 from agents.llm_audit import (
     LLMBackend, PromptBuilder, ResponseParser, ContextExpander,
     MAX_AUDIT_ROUNDS, CONFIDENCE_THRESHOLD, MAX_TOTAL_LINES,
-    SKIP_WEAKNESS_DEFAULT,
+    _get_skip_list,
 )
 from tools.AuditResult import AuditResult
+from tools.BugCache import BugCache
 from tools.DetectInfo import Bug_Info
 
 logger = logging.getLogger(__name__)
@@ -45,8 +46,8 @@ class AuditConfig:
         summary_path: Tree-sitter function_summary.json 路径。
         prompt_dir: 包含 analysis_all.txt 的 prompts/ 目录。
         model_config: LLM 配置 dict (model, api_base, api_key)。
-        weakness_des: rules.json 内容，weakness → [名称, 描述]。
-        skip_weakness: 跳过的缺陷类型列表，默认使用 SKIP_WEAKNESS_DEFAULT。
+        weakness_des: 规则模板内容，规则ID → {规则名称, 规则描述, 漏洞与风险, 缓解和预防措施}。
+        skip_weakness: 跳过的缺陷类型列表，默认从 weakness_des 中 skip=true 的条目读取。
     """
     source_dir: Path
     summary_path: Path
@@ -63,8 +64,9 @@ class AuditService:
     提供单条审计接口 audit(bug_info) → AuditResult。
     """
 
-    def __init__(self, config: AuditConfig):
+    def __init__(self, config: AuditConfig, cache: BugCache | None = None):
         self._config = config
+        self._cache = cache
 
         state = PipelineState(
             source_dir=str(config.source_dir),
@@ -93,7 +95,7 @@ class AuditService:
             self._system_prompt = ""
             logger.warning("System prompt file not found: %s", prompt_path)
 
-        self._skip = config.skip_weakness or SKIP_WEAKNESS_DEFAULT
+        self._skip = _get_skip_list(config.weakness_des, config.skip_weakness)
 
     # ── 公开 API ──────────────────────────────────────────────────────
 
@@ -101,6 +103,7 @@ class AuditService:
         """审计单个缺陷。
 
         内部执行切片 → Round 1 LLM 分析 → (可选) Round 2 上下文扩展。
+        已缓存的结果直接返回，跳过 LLM 调用。
 
         Args:
             bug_info: 待审计的缺陷信息。
@@ -111,6 +114,13 @@ class AuditService:
         if not self._system_prompt:
             raise RuntimeError("System prompt not loaded, cannot audit")
 
+        # ── 缓存命中 ──
+        if self._cache:
+            cached = self._cache.get(bug_info.id)
+            if cached:
+                logger.info("Bug %s: cache hit, skipping LLM audit", bug_info.id)
+                return cached
+
         sliced = self._slicer.slice_bug(bug_info)
         defect_desc = self._prompt_builder.get_defect_description(bug_info.weak)
 
@@ -119,8 +129,10 @@ class AuditService:
         result.bug_id = bug_info.id
         result.weakness = bug_info.weak
         result.rounds_used = 1
+        self._set_position(result, sliced)
 
         if result.confidence_pct >= CONFIDENCE_THRESHOLD:
+            self._cache_put(result)
             return result
 
         # Round 2: 上下文扩展
@@ -129,6 +141,7 @@ class AuditService:
                 "Bug %s: confidence=%d but already at %d lines, accepting result",
                 bug_info.id, result.confidence_pct, sliced.total_lines(),
             )
+            self._cache_put(result)
             return result
 
         logger.info(
@@ -142,6 +155,7 @@ class AuditService:
         )
         if expanded is None or expanded.total_lines() >= MAX_TOTAL_LINES:
             logger.info("Bug %s: cannot expand further, accepting Round 1 result", bug_info.id)
+            self._cache_put(result)
             return result
 
         result2 = self._call_llm(expanded, defect_desc, previous_result=result)
@@ -149,6 +163,8 @@ class AuditService:
         result2.weakness = bug_info.weak
         result2.rounds_used = 2
         result2.expanded = True
+        self._set_position(result2, expanded)
+        self._cache_put(result2)
         return result2
 
     def should_skip(self, weakness: str) -> bool:
@@ -156,6 +172,17 @@ class AuditService:
         return weakness in self._skip
 
     # ── 内部方法 ──────────────────────────────────────────────────────
+
+    @staticmethod
+    def _set_position(result: AuditResult, sliced) -> None:
+        """从 SlicedCode 提取主位置并写入 AuditResult。"""
+        result.source_file, result.source_line_start, result.source_line_end = \
+            sliced.primary_location()
+
+    def _cache_put(self, result: AuditResult) -> None:
+        """写入缓存（如有）。"""
+        if self._cache:
+            self._cache.set(result)
 
     def _call_llm(self, sliced, defect_desc: str, previous_result: AuditResult = None) -> AuditResult:
         user_msg = self._prompt_builder.build_audit_prompt(

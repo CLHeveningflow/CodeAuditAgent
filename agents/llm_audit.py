@@ -24,29 +24,44 @@ logger = logging.getLogger(__name__)
 MAX_AUDIT_ROUNDS = 2
 CONFIDENCE_THRESHOLD = 60       # Round 1 置信度 < 此值时触发 Round 2
 MAX_TOTAL_LINES = 200           # SlicedCode 总行数超过此值停止扩展
-SKIP_WEAKNESS_DEFAULT = [
-    'DANGERFUNC_POTENTIAL_S', 'PTR_FIXXEDADDR_PTR_S', 'REDUNDANT_GLOBAL_S',
-    'UNUSED_VAR_S', 'UNUSED_ARG_S', 'WEAK_RAND_S',
-    'SPECULATIVE_EXECUTION_DATA_LEAK_S', 'UNUSED_VALUE_S',
-]
+
+
+def _get_skip_list(weakness_des: dict, override: list | None = None) -> list:
+    """从规则模板中提取需要跳过的规则 ID 列表。
+
+    优先使用 override 显式列表；否则扫描 weakness_des 中 skip=true 的条目。
+    """
+    if override:
+        return override
+    return [k for k, v in weakness_des.items() if isinstance(v, dict) and v.get("skip")]
 
 
 # ── LLM Backend ─────────────────────────────────────────────────────────
 
 class LLMBackend:
-    """ChatOpenAI 薄封装，单轮调用。
+    """LLM 薄封装，单轮调用。支持 OpenAI 兼容接口和 Anthropic。
 
-    api_base → base_url 兼容旧 llm.json 配置。
+    llm.json 配置示例:
+        {"provider": "anthropic", "model": "claude-sonnet-4-6", "api_key": "..."}
+        {"model": "deepseek-chat", "api_base": "https://api.deepseek.com/v1", "api_key": "..."}
+
+    provider 字段默认为 "openai"（兼容 ChatOpenAI）。
     """
 
     def __init__(self, model_config: dict):
-        from langchain_openai import ChatOpenAI
-
         cfg = dict(model_config)
-        if 'api_base' in cfg:
-            cfg['base_url'] = cfg.pop('api_base')
+        provider = cfg.pop("provider", "openai")
 
-        self.llm = ChatOpenAI(**cfg)
+        if provider == "anthropic":
+            from langchain_anthropic import ChatAnthropic
+            if "api_base" in cfg:
+                cfg["base_url"] = cfg.pop("api_base")
+            self.llm = ChatAnthropic(**cfg)
+        else:
+            from langchain_openai import ChatOpenAI
+            if "api_base" in cfg:
+                cfg["base_url"] = cfg.pop("api_base")
+            self.llm = ChatOpenAI(**cfg)
 
     def invoke(self, system_prompt: str, user_message: str) -> str:
         """单轮 LLM 调用。
@@ -72,7 +87,7 @@ class PromptBuilder:
 
     def __init__(self, state: PipelineState):
         self.state = state
-        self.skip_weakness = state.skip_weakness or SKIP_WEAKNESS_DEFAULT
+        self.skip_weakness = _get_skip_list(state.weakness_des, state.skip_weakness)
 
     def load_base_prompt(self, base_dir: str) -> str:
         """从 prompts/ 目录加载模板。
@@ -143,12 +158,28 @@ class PromptBuilder:
         return "\n".join(parts)
 
     def get_defect_description(self, weakness: str) -> str:
-        """从 rules.json 查询缺陷类型中文描述。
+        """从规则模板查询缺陷类型中文描述。
 
-        Returns: "缺陷类型名: 详细描述" 或仅 weakness ID (fallback)。
+        规则模板格式: {"CHROOT": {"规则名称": "...", "规则描述": "...", ...}}
+
+        Returns: "规则名称: 规则描述" 或仅 weakness ID (fallback)。
         """
-        desc_list = self.state.weakness_des.get(weakness, [weakness])
-        return ": ".join(desc_list) if isinstance(desc_list, list) else str(desc_list)
+        entry = self.state.weakness_des.get(weakness)
+        if isinstance(entry, dict):
+            name = entry.get("规则名称", weakness)
+            desc = entry.get("规则描述", "")
+            risk = entry.get("漏洞与风险", "")
+            mitigation = entry.get("缓解和预防措施", "")
+            parts = [f"{name}: {desc}"] if desc else [name]
+            if risk:
+                parts.append(f"漏洞与风险: {risk}")
+            if mitigation:
+                parts.append(f"缓解和预防措施: {mitigation}")
+            return "\n".join(parts)
+        # Compat: old list format ["名称", "描述"]
+        if isinstance(entry, list):
+            return ": ".join(entry)
+        return str(weakness)
 
     def should_skip(self, weakness: str) -> bool:
         return weakness in self.skip_weakness

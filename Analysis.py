@@ -81,6 +81,8 @@ def main():
     parser.add_argument('--limit', type=int, help='Limit number of bugs to process')
     parser.add_argument('--skip-weakness', nargs='*',
                         help='List of weakness types to skip (overrides default)')
+    parser.add_argument('--rule-template', default='config/rules.json',
+                        help='Path to rule template JSON (keyed by rule ID)')
     parser.add_argument('--bugid', help='Process only a specific bug ID (MD5)')
 
     args = parser.parse_args()
@@ -99,11 +101,11 @@ def main():
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
 
-    # Load rules.json
-    rules_path = os.path.join(base_dir, 'rules.json')
+    # Load rule template
+    rules_path = os.path.join(base_dir, args.rule_template)
     weakness_des = load_json_config(rules_path)
     if not weakness_des:
-        logger.warning("Rules file not found or invalid. Weakness descriptions might be missing.")
+        logger.warning("Rule template not found or invalid at %s. Weakness descriptions might be missing.", rules_path)
         weakness_des = {}
 
     # Resolve prompts

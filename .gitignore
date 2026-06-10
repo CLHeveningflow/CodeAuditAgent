@@ -12,6 +12,7 @@ merged_parse.json
 dist/
 *run.sh
 *.spec
+*.xlsx
 llmsa.log
 openspec/
 .opencode/

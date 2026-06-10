@@ -1,13 +1,12 @@
 class Trace_Node:
-    def __init__(self, file: str, line: int, fun: str, info: str, inter: bool):
+    def __init__(self, file: str, line: int, fun: str, info: str):
         self.file = file
         self.line = line
         self.info = info
         self.fun = fun
-        self.inter = inter
 
     def __str__(self):
-        return f"File: {self.file}, Fun: {self.fun}, Line: {self.line}, Info: {self.info}, Inter-Call-Ret: {self.inter}"
+        return f"File: {self.file}, Fun: {self.fun}, Line: {self.line}, Info: {self.info}"
 
     def print(self):
         print(self.__str__())
@@ -25,20 +24,16 @@ class Slice:
         print(self.__str__())
 
 class Bug_Info:
-    def __init__(self, id: str, file_path: str, sink_start_line: int, sink_end_line: int, weak: str, info: list):
+    def __init__(self, id: str, file_path: str, weak: str, info: list):
         self.id = id
         self.file_path = file_path
-        self.sink_start_line = sink_start_line
-        self.sink_end_line = sink_end_line
         self.weak = weak
         self.info = info
-        
+
     def __str__(self):
         info_str = "\n".join([item.__str__() for item in self.info])
         return (f"Bug ID: {self.id}\n"
                 f"File Path: {self.file_path}\n"
-                f"Start Line: {self.sink_start_line}\n"
-                f"End Line: {self.sink_end_line}\n"
                 f"Weakness: {self.weak}\n"
                 f"Info:\n{info_str}")
 

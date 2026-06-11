@@ -82,7 +82,10 @@ class AuditService:
         self._slicer.run()
 
         # ── LLM 组件 ──
-        self._backend = LLMBackend(config.model_config)
+        if config.model_config:
+            self._backend = LLMBackend(config.model_config)
+        else:
+            self._backend = None
         self._prompt_builder = PromptBuilder(state)
         self._parser = ResponseParser()
         self._expander = ContextExpander()
@@ -118,7 +121,8 @@ class AuditService:
         if self._cache:
             cached = self._cache.get(bug_info.id)
             if cached:
-                logger.info("Bug %s: cache hit, skipping LLM audit", bug_info.id)
+                logger.info("Bug %s: cache hit (verdict=%s, confidence=%d%%), skipping LLM audit",
+                            bug_info.id, cached.verdict, cached.confidence_pct)
                 return cached
 
         sliced = self._slicer.slice_bug(bug_info)
@@ -170,6 +174,22 @@ class AuditService:
     def should_skip(self, weakness: str) -> bool:
         """检查缺陷类型是否在跳过列表中。"""
         return weakness in self._skip
+
+    def generate_prompt(self, bug_info: Bug_Info) -> str:
+        """生成单个缺陷的审计 prompt，不调用 LLM。
+
+        Args:
+            bug_info: 待审计的缺陷信息。
+
+        Returns:
+            拼接好的 system prompt + user message 字符串。
+        """
+        sliced = self._slicer.slice_bug(bug_info)
+        defect_desc = self._prompt_builder.get_defect_description(bug_info.weak)
+        user_msg = self._prompt_builder.build_audit_prompt(
+            sliced.to_prompt_text(), defect_desc,
+        )
+        return f"--- Bug ID: {bug_info.id} ---\n{self._system_prompt}\n\n{user_msg}"
 
     # ── 内部方法 ──────────────────────────────────────────────────────
 

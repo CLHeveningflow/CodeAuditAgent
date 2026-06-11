@@ -8,8 +8,8 @@ from .base import PipelineState
 from .source_parser import SourceParserAgent
 from .report_parser import ReportParserAgent
 from .code_slicer import CodeSlicerAgent
-from .llm_audit import LLMAuditAgent
 from .report_generator import ResultWriter
+from AuditService import AuditConfig, AuditService
 
 logger = logging.getLogger(__name__)
 
@@ -65,14 +65,22 @@ class AnalysisOrchestrator:
         s = self.state
 
         # ---- Stages 1-3: Source Summarization → Report Parsing → Code Slicing ----
-        slicer = self._run_stages_1_to_3()
+        self._run_stages_1_to_3()
 
-        # ---- Stage 4: LLM Audit ----
+        # ---- Stage 4: LLM Audit (delegated to AuditService) ----
         logger.info("=== Stage 4: LLM Audit ===")
         s.current_stage = 4
 
-        audit_agent = LLMAuditAgent(s)
-        audit_agent._setup(slicer)
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        config = AuditConfig(
+            source_dir=Path(s.source_dir),
+            summary_path=Path(s.summary_path or s.parser_output_path),
+            prompt_dir=Path(base_dir) / s.prompt_dir,
+            model_config=s.llm_model_config,
+            weakness_des=s.weakness_des,
+            skip_weakness=s.skip_weakness,
+        )
+        service = AuditService(config)
 
         bug_infos = s.filter_by_bugid(s.bug_infos)
         if s.bugid and not bug_infos:
@@ -82,7 +90,7 @@ class AnalysisOrchestrator:
         logger.info(f"Processing {len(bug_infos)} bugs")
 
         for i, bug_info in enumerate(bug_infos):
-            if audit_agent.prompt_builder.should_skip(bug_info.weak):
+            if service.should_skip(bug_info.weak):
                 writer.add_skip()
                 continue
             if s.limit and s.processed_count >= s.limit:
@@ -96,8 +104,7 @@ class AnalysisOrchestrator:
             )
 
             try:
-                sliced = slicer.slice_bug(bug_info)
-                result = audit_agent.audit_one(bug_info, sliced)
+                result = service.audit(bug_info)
                 writer.add(result)
             except Exception as e:
                 logger.error(f"Error processing bug {bug_info.id}: {e}")
@@ -122,14 +129,20 @@ class AnalysisOrchestrator:
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
         # ---- Stages 1-3 ----
-        slicer = self._run_stages_1_to_3()
+        self._run_stages_1_to_3()
 
         logger.info("=== Prompt-only: Generating prompts ===")
         s.current_stage = 4
 
-        audit_agent = LLMAuditAgent(s)
-        audit_agent._setup(slicer)
-        base_prompt = audit_agent.prompt_builder.load_base_prompt(base_dir)
+        config = AuditConfig(
+            source_dir=Path(s.source_dir),
+            summary_path=Path(s.summary_path or s.parser_output_path),
+            prompt_dir=Path(base_dir) / s.prompt_dir,
+            model_config={},
+            weakness_des=s.weakness_des,
+            skip_weakness=s.skip_weakness,
+        )
+        service = AuditService(config)
 
         bug_infos = s.filter_by_bugid(s.bug_infos)
         if s.bugid and not bug_infos:
@@ -144,7 +157,7 @@ class AnalysisOrchestrator:
                 return s
 
         for i, bug_info in enumerate(bug_infos):
-            if audit_agent.prompt_builder.should_skip(bug_info.weak):
+            if service.should_skip(bug_info.weak):
                 continue
             if s.limit and s.processed_count >= s.limit:
                 break
@@ -156,18 +169,8 @@ class AnalysisOrchestrator:
             )
 
             try:
-                sliced = slicer.slice_bug(bug_info)
-                defect_desc = audit_agent.prompt_builder.get_defect_description(
-                    bug_info.weak
-                )
-                user_prompt = audit_agent.prompt_builder.build_audit_prompt(
-                    sliced.to_prompt_text(), defect_desc,
-                )
-                full_prompt = (
-                    f"{base_prompt}\n\n--- Bug ID: {bug_info.id} ---\n"
-                    f"{user_prompt}\n"
-                )
-                print(full_prompt, file=out_stream)
+                prompt = service.generate_prompt(bug_info)
+                print(prompt, file=out_stream)
                 print("=" * 80 + "\n", file=out_stream)
             except Exception as e:
                 logger.error(f"Error generating prompt for bug {bug_info.id}: {e}")

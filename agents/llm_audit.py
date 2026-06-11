@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import re
+import time
 
 from .base import BaseAgent, PipelineState
 from tools.AuditResult import AuditResult, ReasoningStep
@@ -73,10 +74,21 @@ class LLMBackend:
         Returns:
             LLM 响应的原始文本。
         """
+        model = getattr(self.llm, 'model_name', '') or getattr(self.llm, 'model', 'unknown')
+        logger.debug("LLM call [model=%s]:\n%s", model, user_message)
+        start = time.time()
         response = self.llm.invoke([
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message},
         ])
+        elapsed = time.time() - start
+
+        usage = getattr(response, 'usage_metadata', None) or {}
+        in_tok = usage.get('input_tokens', '?')
+        out_tok = usage.get('output_tokens', '?')
+        total = usage.get('total_tokens', '?')
+        logger.info("LLM response: %.1fs, tokens(in=%s, out=%s, total=%s)",
+                    elapsed, in_tok, out_tok, total)
         return response.content
 
 

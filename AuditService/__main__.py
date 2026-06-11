@@ -17,13 +17,10 @@ from pathlib import Path
 
 from AuditService import AuditConfig, AuditService
 from agents.report_generator import ResultWriter
+from llmtools.logger import setup_logging
 from tools.BugCache import BugCache
 from tools.sarif_to_buginfo import convert as sarif_to_buginfo
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
-)
 logger = logging.getLogger(__name__)
 
 BASE = Path(__file__).resolve().parent.parent
@@ -42,6 +39,63 @@ def parse_bugs(spec: str) -> list[int]:
     return indices
 
 
+def _run_assistant_mode(service, bug_infos, args, output_path, cache):
+    """Assistant mode: call LLM for each bug, write structured results."""
+    writer = ResultWriter(output_path, checkpoint_interval=10)
+
+    for i, bug_info in enumerate(bug_infos):
+        idx = parse_bugs(args.bugs)[i] if args.bugs else i
+
+        if service.should_skip(bug_info.weak):
+            logger.info("[%d] SKIP %s (%s)", idx, bug_info.id, bug_info.weak)
+            writer.add_skip()
+            continue
+
+        logger.info("[%d] Processing %s (%s)", idx, bug_info.id, bug_info.weak)
+
+        try:
+            result = service.audit(bug_info)
+            writer.add(result)
+            logger.info(
+                "[%d] verdict=%s confidence=%d%% rounds=%d",
+                idx, result.verdict, result.confidence_pct, result.rounds_used,
+            )
+        except Exception:
+            logger.exception("[%d] Error processing %s", idx, bug_info.id)
+            writer.add_error(bug_info.id, str(sys.exc_info()[1]))
+
+    stats = writer.save()
+    logger.info(
+        "Done. %d TP, %d FP, %d skipped, %d errors. Avg confidence: %d%%.",
+        stats["true_positives"], stats["false_positives"],
+        stats["skipped"], stats["errors"], stats["avg_confidence_pct"],
+    )
+    if cache:
+        logger.info("Cache hits: %d, total cached: %d", cache.hit_count, len(cache._data))
+
+
+def _run_prompt_mode(service, bug_infos, args, output_path):
+    """Prompt-only mode: generate prompts without calling LLM."""
+    with open(output_path, "w", encoding="utf-8") as out:
+        for i, bug_info in enumerate(bug_infos):
+            idx = parse_bugs(args.bugs)[i] if args.bugs else i
+
+            if service.should_skip(bug_info.weak):
+                logger.info("[%d] SKIP %s (%s)", idx, bug_info.id, bug_info.weak)
+                continue
+
+            logger.info("[%d] Generating prompt for %s (%s)", idx, bug_info.id, bug_info.weak)
+
+            try:
+                prompt = service.generate_prompt(bug_info)
+                out.write(prompt)
+                out.write("\n" + "=" * 80 + "\n\n")
+            except Exception:
+                logger.exception("[%d] Error generating prompt for %s", idx, bug_info.id)
+
+    logger.info("Prompts saved to %s", output_path)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="LLM-based Security Audit Service",
@@ -50,6 +104,8 @@ def main():
     parser.add_argument("--summary", "-s", required=True, help="function_summary.json path")
     parser.add_argument("--sarif", "-r", required=True, help="SARIF report file path")
     parser.add_argument("--model", "-m", default="flxa-omni-deepseek", help="Model name from llm.json")
+    parser.add_argument("--mode", "-M", choices=["assistant", "prompt"], default="assistant",
+                        help='Operation mode: "assistant" (call LLM) or "prompt" (generate prompt text only)')
     parser.add_argument("--bugs", "-b", default=None, help="Bug indices to audit, e.g. '47-57' or '47,50,53'")
     parser.add_argument("--output", "-o", default=None, help="Output JSON file path (default: stdout)")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of bugs to process")
@@ -58,17 +114,24 @@ def main():
     parser.add_argument("--cache", default=None, help="Cache file path for resume/restart (JSON)")
     args = parser.parse_args()
 
-    # ── 加载配置 ──────────────────────────────────────────────
+    # Setup file logging
+    output_path = Path(args.output) if args.output else BASE / "analysis_result.json"
+    setup_logging(output_path.resolve().parent, Path(args.sarif))
 
-    llm_path = BASE / "llm.json"
-    if not llm_path.exists():
-        logger.error("llm.json not found at %s", llm_path)
-        sys.exit(1)
-    llm_configs = json.loads(llm_path.read_text())
-    if args.model not in llm_configs:
-        logger.error("Model '%s' not found in llm.json. Available: %s",
-                     args.model, list(llm_configs))
-        sys.exit(1)
+    # ── 加载 LLM 配置（仅 assistant 模式） ──────────────────────────
+
+    model_config = {}
+    if args.mode == "assistant":
+        llm_path = BASE / "llm.json"
+        if not llm_path.exists():
+            logger.error("llm.json not found at %s", llm_path)
+            sys.exit(1)
+        llm_configs = json.loads(llm_path.read_text())
+        if args.model not in llm_configs:
+            logger.error("Model '%s' not found in llm.json. Available: %s",
+                         args.model, list(llm_configs))
+            sys.exit(1)
+        model_config = llm_configs[args.model]
 
     rules_path = BASE / "config" / "rules.json"
     weakness_des = {}
@@ -119,48 +182,20 @@ def main():
         source_dir=Path(args.source),
         summary_path=Path(args.summary),
         prompt_dir=BASE / "prompts",
-        model_config=llm_configs[args.model],
+        model_config=model_config,
         weakness_des=weakness_des,
         skip_weakness=args.skip,
     )
     service = AuditService(config, cache=cache)
 
-    # ── 逐条审计 ─────────────────────────────────────────────
+    # ── 逐条审计 / 生成 prompt ─────────────────────────────────────
 
     output_path = Path(args.output) if args.output else BASE / "analysis_result.json"
-    writer = ResultWriter(output_path, checkpoint_interval=10)
 
-    for i, bug_info in enumerate(bug_infos):
-        idx = parse_bugs(args.bugs)[i] if args.bugs else i
-
-        if service.should_skip(bug_info.weak):
-            logger.info("[%d] SKIP %s (%s)", idx, bug_info.id, bug_info.weak)
-            writer.add_skip()
-            continue
-
-        logger.info("[%d] Processing %s (%s)", idx, bug_info.id, bug_info.weak)
-
-        try:
-            result = service.audit(bug_info)
-            writer.add(result)
-            logger.info(
-                "[%d] verdict=%s confidence=%d%% rounds=%d",
-                idx, result.verdict, result.confidence_pct, result.rounds_used,
-            )
-        except Exception:
-            logger.exception("[%d] Error processing %s", idx, bug_info.id)
-            writer.add_error(bug_info.id, str(sys.exc_info()[1]))
-
-    # ── 输出 ─────────────────────────────────────────────────
-
-    stats = writer.save()
-    logger.info(
-        "Done. %d TP, %d FP, %d skipped, %d errors. Avg confidence: %d%%.",
-        stats["true_positives"], stats["false_positives"],
-        stats["skipped"], stats["errors"], stats["avg_confidence_pct"],
-    )
-    if cache:
-        logger.info("Cache hits: %d, total cached: %d", cache.hit_count, len(cache._data))
+    if args.mode == "prompt":
+        _run_prompt_mode(service, bug_infos, args, output_path)
+    else:
+        _run_assistant_mode(service, bug_infos, args, output_path, cache)
 
 
 if __name__ == "__main__":

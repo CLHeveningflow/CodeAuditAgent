@@ -54,6 +54,8 @@ class CodeSlicerAgent(BaseAgent):
 
     def slice_bug(self, bug_info) -> SlicedCode:
         """对单个缺陷做自适应切片，返回结构化 SlicedCode。"""
+        logger.debug("Slicing bug %s (%s): %d trace nodes",
+                     bug_info.id, bug_info.weak, len(bug_info.info))
         trace_nodes = TraceSlice.getTraceFunFromBugInfo(
             bug_info=bug_info, source_dirc=self.state.source_dir
         )
@@ -67,6 +69,26 @@ class CodeSlicerAgent(BaseAgent):
             if not self._needs_expand(sliced):
                 break
             sliced = self._apply_expand_rules(sliced)
+
+        # Fragment breakdown for file log
+        kinds = {}
+        for f in sliced.fragments:
+            kinds[f.fragment_kind] = kinds.get(f.fragment_kind, 0) + 1
+        logger.debug(
+            "Bug %s sliced: %d fragments (%s), %d total lines [trace_count=%d]",
+            bug_info.id, len(sliced.fragments),
+            ", ".join(f"{k}={v}" for k, v in sorted(kinds.items())),
+            sliced.total_lines(), sliced.trace_count,
+        )
+        for f in sliced.fragments:
+            logger.debug(
+                "  [%s] %s %s(): L%d-%d (%d lines)%s",
+                f.fragment_kind, f.file_path, f.structure_name or "(global)",
+                f.start_line, f.end_line, f.line_count,
+                f" trace_refs={f.trace_refs}" if f.trace_refs else "",
+            )
+        logger.info("Bug %s sliced: %d lines, %d fragments",
+                    bug_info.id, sliced.total_lines(), len(sliced.fragments))
 
         return sliced
 

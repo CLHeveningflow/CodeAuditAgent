@@ -3,11 +3,12 @@ import os
 import sys
 import json
 import logging
+from pathlib import Path
 
 from agents.base import PipelineState
 from agents.orchestrator import AnalysisOrchestrator
+from llmtools.logger import setup_logging
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 
@@ -74,7 +75,7 @@ def main():
                         help='Force re-parsing of source code even if summary exists')
 
     # LLM arguments
-    parser.add_argument('--model', default='DeepSeek', help='Model config name from llm.json')
+    parser.add_argument('--model', help='Model config name from llm.json')
     parser.add_argument('--prompt-dir', default='prompts', help='Directory containing prompts')
 
     # Analysis arguments
@@ -86,6 +87,11 @@ def main():
     parser.add_argument('--bugid', help='Process only a specific bug ID (MD5)')
 
     args = parser.parse_args()
+
+    # Setup file logging
+    output_dir = Path(args.output).resolve().parent
+    sarif_path = args.sarif or args.report or "audit"
+    setup_logging(output_dir, Path(sarif_path))
 
     # Validate conditional requirements
     if not args.source:

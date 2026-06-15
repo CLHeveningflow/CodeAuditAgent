@@ -38,13 +38,16 @@ class BugCache:
         if entry is None:
             return None
         self._hits += 1
+        fs = entry.get("fix_suggestion")
+        if isinstance(fs, str):
+            fs = {"suggestion": fs, "changes": []}
         return AuditResult(
             bug_id=entry["id"],
             weakness=entry["weakness"],
             verdict=entry["verdict"],
             confidence=entry["confidence"],
             steps=entry.get("steps", []),
-            fix_suggestion=entry.get("fix_suggestion", ""),
+            fix_suggestion=fs,
             missing_info=entry.get("missing_info", ""),
             rounds_used=entry.get("rounds_used", 1),
             expanded=entry.get("expanded", False),

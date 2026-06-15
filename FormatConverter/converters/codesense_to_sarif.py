@@ -159,7 +159,8 @@ def _build_code_flow(bug, source_dir):
         if uri is None:
             uri = node["file"]
 
-        msg = node.get("description") or node.get("key") or node.get("api") or ""
+        func_name = node.get("api") or ""
+        desc = node.get("description") or node.get("key") or ""
 
         region = {"startLine": node["line"]}
         if node["endLine"]:
@@ -175,9 +176,12 @@ def _build_code_flow(bug, source_dir):
                     "artifactLocation": {"uri": uri},
                     "region": region,
                 },
-                "message": {"text": msg},
+                "message": {
+                    "text": desc,
+                    "function": func_name,
+                },
             },
-            "nestingLevel": i,
+            "nestingLevel": 0,
         }
         locations.append(loc)
     return locations
@@ -225,7 +229,7 @@ def convert(report_path, source_dir):
 
         result = {
             "ruleId": bug["weak"],
-            "message": {"text": _build_message(bug)},
+            "message": {"text": bug["weak"]},
             "locations": [
                 {
                     "physicalLocation": {

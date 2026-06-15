@@ -24,25 +24,6 @@ def load_json_config(file_path):
         return None
 
 
-def resolve_prompts(base_dir: str, prompt_dir: str) -> list:
-    """Resolve prompt directory to a list of absolute prompt file paths."""
-    prompt_paths = []
-    prompt_dir_full = os.path.join(base_dir, prompt_dir)
-    if not os.path.exists(prompt_dir_full):
-        return prompt_paths
-
-    default_prompt = os.path.join(prompt_dir_full, 'analysis_all.txt')
-    if os.path.exists(default_prompt):
-        prompt_paths = [default_prompt]
-    else:
-        prompt_paths = [
-            os.path.join(prompt_dir_full, f)
-            for f in os.listdir(prompt_dir_full)
-            if f.endswith('.txt')
-        ]
-    return prompt_paths
-
-
 def main():
     parser = argparse.ArgumentParser(description="LLM-based Static Analysis Audit Tool")
 
@@ -85,6 +66,8 @@ def main():
     parser.add_argument('--rule-template', default='config/rules.json',
                         help='Path to rule template JSON (keyed by rule ID)')
     parser.add_argument('--bugid', help='Process only a specific bug ID (MD5)')
+    parser.add_argument('--fix', action='store_true', default=False,
+                        help='Generate structured fix code via separate LLM call (default: text suggestion inline)')
 
     args = parser.parse_args()
 
@@ -115,7 +98,10 @@ def main():
         weakness_des = {}
 
     # Resolve prompts
-    prompt_paths = resolve_prompts(base_dir, args.prompt_dir)
+    prompt_dir_full = os.path.join(base_dir, args.prompt_dir)
+    if not os.path.isdir(prompt_dir_full):
+        logger.error("Prompt directory not found: %s", prompt_dir_full)
+        sys.exit(1)
 
     # Load LLM config (assistant mode only)
     llm_model_config = {}
@@ -131,11 +117,6 @@ def main():
             )
             sys.exit(1)
         llm_model_config = llm_configs[args.model]
-
-        if not prompt_paths:
-            prompt_dir_full = os.path.join(base_dir, args.prompt_dir)
-            logger.error(f"No prompt files found in {prompt_dir_full}")
-            sys.exit(1)
 
     # Build PipelineState
     state = PipelineState(
@@ -153,11 +134,10 @@ def main():
         limit=args.limit,
         bugid=args.bugid,
         skip_weakness=args.skip_weakness or [],
-        mode=args.mode,
         prompt_dir=args.prompt_dir,
-        prompts_path=prompt_paths,
         llm_model_config=llm_model_config,
         weakness_des=weakness_des,
+        enable_fix=args.fix,
     )
 
     orch = AnalysisOrchestrator(state)

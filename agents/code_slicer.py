@@ -107,7 +107,12 @@ class CodeSlicerAgent(BaseAgent):
             if structure is None:
                 key = (rel_path, "")
                 if key in seen:
-                    fragments[seen[key]].trace_refs.append(i)
+                    existing = fragments[seen[key]]
+                    existing.trace_refs.append(i)
+                    if line < existing.start_line or line > existing.end_line:
+                        fragments[seen[key]] = self._widen_fragment(
+                            existing, line, None,
+                        )
                     continue
                 seen[key] = len(fragments)
                 frag = self._build_single_line(

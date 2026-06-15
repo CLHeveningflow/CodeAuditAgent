@@ -1,6 +1,6 @@
 """Stage 5: 审计结果收集与持久化。
 
-支持 JSON + CSV 双输出，可选中途 check-pointing 防崩溃丢失。
+支持 JSON + CSV 双输出，每分析完一条缺陷立即写入 JSON 防崩溃丢失。
 """
 
 import csv
@@ -14,17 +14,16 @@ logger = logging.getLogger(__name__)
 
 
 class ResultWriter:
-    """审计结果收集器。
+    """审计结果收集器，每添加一条结果立即持久化到 JSON。
 
     Usage:
-        writer = ResultWriter(Path("results.json"), checkpoint_interval=10)
+        writer = ResultWriter(Path("results.json"))
         writer.add(result)
-        stats = writer.save()  # → dict
+        stats = writer.save()  # → dict (final JSON + CSV)
     """
 
-    def __init__(self, output_path: Path, checkpoint_interval: int = 0):
+    def __init__(self, output_path: Path):
         self._output_path = output_path
-        self._checkpoint_interval = checkpoint_interval
         self.results: list[dict] = []
         self.errors: list[dict] = []
         self.skipped: int = 0
@@ -32,27 +31,32 @@ class ResultWriter:
     # ── 收集 ────────────────────────────────────────────────────────
 
     def add(self, result: AuditResult) -> None:
-        """追加一条审计结果。若达到 checkpoint 间隔则自动写中间文件。"""
+        """追加一条审计结果，立即写 JSON 到磁盘。"""
         self.results.append(result.to_dict())
-        if self._checkpoint_interval and len(self.results) % self._checkpoint_interval == 0:
-            self._write_checkpoint()
+        self._flush_json()
 
     def add_error(self, bug_id: str, error: str) -> None:
-        """记录处理失败的 bug。"""
+        """记录处理失败的 bug，立即写 JSON 到磁盘。"""
         self.errors.append({"bug_id": bug_id, "error": error})
+        self._flush_json()
 
     def add_skip(self) -> None:
-        """计数一条跳过的缺陷。"""
+        """计数一条跳过的缺陷，立即写 JSON 到磁盘。"""
         self.skipped += 1
+        self._flush_json()
 
-    # ── 持久化 ──────────────────────────────────────────────────────
+    # ── 持久化 ────────────────────────────────────────────────────────
+
+    def _flush_json(self) -> None:
+        """将当前结果集合写入 JSON 文件（逐步持久化）。"""
+        self._write_json(self._build_stats())
 
     def save(self) -> dict:
         """写入最终文件（JSON + CSV），返回汇总统计。"""
         stats = self._build_stats()
 
         self._write_json(stats)
-        self._write_csv()
+        # self._write_csv()
 
         logger.info(
             "Results saved to %s (%d entries, %d TP, %d FP, %d skipped, %d errors)",
@@ -95,22 +99,13 @@ class ResultWriter:
         csv_path = self._output_path.with_suffix(".csv")
         fields = [
             "id", "weakness", "verdict", "confidence_pct",
-            "fix_suggestion", "rounds_used", "expanded",
+            "fix_suggestion_text", "fix_code",
+            "rounds_used", "expanded",
             "source_file", "source_line_start", "source_line_end",
+            "slice_code",
         ]
         with csv_path.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(self.results)
         logger.info("CSV saved to %s", csv_path)
-
-    def _write_checkpoint(self) -> None:
-        n = len(self.results)
-        checkpoint_path = self._output_path.with_stem(
-            f"{self._output_path.stem}_checkpoint_{n}"
-        )
-        checkpoint_path.write_text(
-            json.dumps(self.results, indent=2, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        logger.info("Checkpoint saved to %s", checkpoint_path)

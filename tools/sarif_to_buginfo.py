@@ -86,13 +86,13 @@ def _map_thread_flow_location_to_trace_node(tfl: dict):
 
     file_uri = al.get("uri", "")
     line_num = region.get("startLine", 0)
-    fun = msg.get("text", "")
+    fun = msg.get("function", "") or msg.get("text", "")
 
     snippet = region.get("snippet", {})
     if snippet and not fun:
         fun = snippet.get("text", "")
 
-    info_text = msg.get("text", "")
+    info_text = msg.get("text", "") or msg.get("function", "")
 
     return Trace_Node(
         file=file_uri,

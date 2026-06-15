@@ -41,7 +41,7 @@ def parse_bugs(spec: str) -> list[int]:
 
 def _run_assistant_mode(service, bug_infos, args, output_path, cache):
     """Assistant mode: call LLM for each bug, write structured results."""
-    writer = ResultWriter(output_path, checkpoint_interval=10)
+    writer = ResultWriter(output_path)
 
     for i, bug_info in enumerate(bug_infos):
         idx = parse_bugs(args.bugs)[i] if args.bugs else i
@@ -112,6 +112,8 @@ def main():
     parser.add_argument("--skip", nargs="*", default=None, help="Override skip weakness list")
     parser.add_argument("--bugid", default=None, help="Process only a specific bug ID (MD5)")
     parser.add_argument("--cache", default=None, help="Cache file path for resume/restart (JSON)")
+    parser.add_argument("--fix", action="store_true", default=False,
+                        help="Generate structured fix code via separate LLM call (default: text suggestion inline)")
     args = parser.parse_args()
 
     # Setup file logging
@@ -185,6 +187,7 @@ def main():
         model_config=model_config,
         weakness_des=weakness_des,
         skip_weakness=args.skip,
+        enable_fix=args.fix,
     )
     service = AuditService(config, cache=cache)
 

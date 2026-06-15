@@ -28,7 +28,7 @@ def getTraceFunFromBugInfo(bug_info: Bug_Info, source_dirc: str) -> list:
     source = Path(source_dirc)
     for traceNode in bug_info.info:
         file_path = traceNode.file
-        real_file_path = str(source / file_path)
+        real_file_path = str((source / file_path).resolve())
         real_file_path = real_file_path.replace('\\', '/')
         trace_fun.append((real_file_path, traceNode.fun, traceNode.line, traceNode.info))
     return trace_fun

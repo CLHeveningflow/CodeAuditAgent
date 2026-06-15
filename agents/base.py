@@ -18,13 +18,12 @@ class PipelineState(BaseModel):
     summary_path: Optional[str] = None
     sarif_path: Optional[str] = None
     llm_model_config: dict = Field(default_factory=dict)
-    prompts_path: list = Field(default_factory=list)
     weakness_des: dict = Field(default_factory=dict)
     skip_weakness: list = Field(default_factory=list)
     limit: Optional[int] = None
     bugid: Optional[str] = None
-    mode: str = "assistant"  # "assistant" | "prompt"
     prompt_dir: str = "prompt"
+    enable_fix: bool = False
 
     # Stage 1: Source Summarization
     parser_output_path: str = "function_summary.json"
@@ -47,7 +46,6 @@ class PipelineState(BaseModel):
 
     # Orchestration
     current_stage: int = 0
-    errors: list = Field(default_factory=list)
 
     def filter_by_bugid(self, bug_infos: list) -> list:
         """Filter a list by self.bugid, logging if nothing matches."""

@@ -79,6 +79,7 @@ class AnalysisOrchestrator:
             model_config=s.llm_model_config,
             weakness_des=s.weakness_des,
             skip_weakness=s.skip_weakness,
+            enable_fix=s.enable_fix,
         )
         service = AuditService(config)
 
@@ -141,6 +142,7 @@ class AnalysisOrchestrator:
             model_config={},
             weakness_des=s.weakness_des,
             skip_weakness=s.skip_weakness,
+            enable_fix=s.enable_fix,
         )
         service = AuditService(config)
 

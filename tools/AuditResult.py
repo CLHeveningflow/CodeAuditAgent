@@ -30,7 +30,7 @@ class AuditResult:
     verdict: str            # "true_positive" | "false_positive"
     confidence: float       # 0.0 - 1.0
     steps: list = field(default_factory=list)       # list[ReasoningStep]
-    fix_suggestion: str = ""                        # 正报时的修复建议
+    fix_suggestion: dict | None = None              # 正报: {suggestion, changes:[{start_line, end_line, original_code, fixed_code, explanation}]}；误报: None
     missing_info: str = ""                          # 置信度不足时说明缺什么信息
     rounds_used: int = 1                            # LLM 调用次数
     expanded: bool = False                          # 是否触发上下文扩展
@@ -38,6 +38,7 @@ class AuditResult:
     source_file: str = ""                           # 切片代码所在源文件路径
     source_line_start: int = 0                      # 切片代码起始行号
     source_line_end: int = 0                        # 切片代码结束行号
+    slice_code: str = ""                            # 带 trace 标注的代码切片文本
 
     @property
     def is_true_positive(self) -> bool:
@@ -50,6 +51,14 @@ class AuditResult:
 
     def to_dict(self) -> dict:
         """转为旧格式兼容 dict，用于 ReportGenerator 和 JSON 输出。"""
+        fs = self.fix_suggestion
+        if isinstance(fs, dict):
+            suggestion_text = fs.get("suggestion", "")
+            changes = fs.get("changes", [])
+            fix_code = changes[0].get("fixed_code", "") if changes else ""
+        else:
+            suggestion_text = ""
+            fix_code = ""
         return {
             "id": self.bug_id,
             "weakness": self.weakness,
@@ -67,4 +76,5 @@ class AuditResult:
             "source_file": self.source_file,
             "source_line_start": self.source_line_start,
             "source_line_end": self.source_line_end,
+            "slice_code": self.slice_code,
         }

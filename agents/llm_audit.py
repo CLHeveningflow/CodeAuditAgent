@@ -135,18 +135,23 @@ class PromptBuilder:
     def build_audit_prompt(
         self,
         sliced_code: str,
-        defect_desc: str,
+        weakness: str = "",
         previous_result: AuditResult = None,
+        include_fix_instruction: bool = False,
     ) -> str:
         """构建单次审计的 user message。
 
+        缺陷背景信息已由 AuditService 注入系统提示词，此处仅携带
+        缺陷 ID 和代码切片。
+
         Args:
             sliced_code: SlicedCode.to_prompt_text() 渲染的文本。
-            defect_desc: 缺陷类型描述（中文）。
+            weakness: 缺陷规则 ID，仅用于标识。
             previous_result: Round 2 时传入上一轮结果。
+            include_fix_instruction: 为 True 时在 prompt 中追加修复建议请求。
         """
         parts = [
-            f"缺陷类型: {defect_desc}",
+            f"缺陷ID: {weakness}",
             "",
             "代码片段中，\"// trace\" 注释标注了缺陷报告中的执行路径。",
             "",
@@ -154,6 +159,14 @@ class PromptBuilder:
             sliced_code,
             "```",
         ]
+
+        if include_fix_instruction:
+            parts.extend([
+                "",
+                "在 JSON 输出中额外增加 \"fix_suggestion\" 字段：",
+                "- 正报时：给出具体的代码修复建议（文字描述即可，不需要完整的修复代码）",
+                "- 误报时：设为空字符串",
+            ])
 
         if previous_result is not None:
             parts = [
@@ -274,7 +287,7 @@ class ResponseParser:
             verdict=verdict,
             confidence=confidence,
             steps=steps,
-            fix_suggestion=data.get("fix_suggestion", ""),
+            fix_suggestion=data.get("fix_suggestion", ""),  # 来自 audit LLM 的文字建议，后续由 _generate_fix 转为结构化 dict
             missing_info=data.get("missing_info", ""),
             rounds_used=0,
             expanded=False,

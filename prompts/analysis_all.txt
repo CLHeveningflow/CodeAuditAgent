@@ -58,7 +58,6 @@
       "finding": "一句话结论"
     }
   ],
-  "fix_suggestion": "正报时的修复建议，误报时为空字符串",
   "missing_info": "confidence < 60 时说明缺少什么信息，否则为空字符串"
 }
 ```
@@ -67,4 +66,3 @@
 - verdict 只能是 "true_positive" 或 "false_positive"
 - confidence 必须是 0-100 的整数
 - finding 必须是一句话，不超过 50 字
-- 正报时 fix_suggestion 给出具体的代码修复建议

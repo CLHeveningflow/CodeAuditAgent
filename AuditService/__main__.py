@@ -15,6 +15,8 @@ import logging
 import sys
 from pathlib import Path
 
+import yaml
+
 from AuditService import AuditConfig, AuditService
 from agents.report_generator import ResultWriter
 from llmtools.logger import setup_logging
@@ -108,7 +110,7 @@ def main():
     parser.add_argument("--source", "-c", required=True, help="Source code root directory")
     parser.add_argument("--summary", "-s", required=True, help="function_summary.json path")
     parser.add_argument("--sarif", "-r", required=True, help="SARIF report file path")
-    parser.add_argument("--model", "-m", default="flxa-omni-deepseek", help="Model name from llm.json")
+    parser.add_argument("--model", "-m", default="flxa.yaml", help="Path to LLM config YAML file (e.g. 'flxa.yaml')")
     parser.add_argument("--mode", "-M", choices=["assistant", "prompt"], default="assistant",
                         help='Operation mode: "assistant" (call LLM) or "prompt" (generate prompt text only)')
     parser.add_argument("--bugs", "-b", default=None, help="Bug indices to audit, e.g. '47-57' or '47,50,53'")
@@ -129,16 +131,32 @@ def main():
 
     model_config = {}
     if args.mode == "assistant":
-        llm_path = BASE / "llm.json"
-        if not llm_path.exists():
-            logger.error("llm.json not found at %s", llm_path)
+        model_path = Path(args.model) if args.model else BASE / "llm.yaml"
+        if not model_path.is_absolute():
+            model_path = BASE / model_path
+        if not model_path.exists():
+            logger.error("LLM config file not found: %s", model_path)
             sys.exit(1)
-        llm_configs = json.loads(llm_path.read_text())
-        if args.model not in llm_configs:
-            logger.error("Model '%s' not found in llm.json. Available: %s",
-                         args.model, list(llm_configs))
+        llm = yaml.safe_load(model_path.read_text())["llm"]
+
+        if "openai_api_base" in llm:
+            provider = "openai"
+            api_base = llm["openai_api_base"]
+        elif "anthropic_api_base" in llm:
+            provider = "anthropic"
+            api_base = llm["anthropic_api_base"]
+        else:
+            logger.error("LLM config must have openai_api_base or anthropic_api_base")
             sys.exit(1)
-        model_config = llm_configs[args.model]
+
+        model_config = {
+            "model": llm["model"],
+            "api_base": api_base,
+            "api_key": llm.get("api_key", ""),
+            "provider": provider,
+        }
+        logger.info("Loaded LLM config: provider=%s, model=%s, api_base=%s",
+                     provider, model_config["model"], model_config["api_base"])
 
     rules_path = BASE / "config" / "rules.json"
     weakness_des = {}

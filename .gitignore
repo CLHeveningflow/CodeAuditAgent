@@ -17,4 +17,9 @@ llmsa.log
 openspec/
 .opencode/
 .claude/
+test
 test/*
+improve_design/
+improve_design/*
+*.yaml
+!llm.yaml

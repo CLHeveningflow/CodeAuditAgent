@@ -113,7 +113,7 @@ python3 Analysis.py \
 | `--parser` | | 否 | `tree-sitter` | 解析后端：`tree-sitter` / `doxygen` |
 | `--language` | `-l` | 否 | 自动检测 | 语言：`c`, `cpp`, `go`, `python`, `java` |
 | `--mode` | `-m` | 否 | `assistant` | 分析模式：`assistant` / `prompt` |
-| `--model` | | 否 | `DeepSeek` | 模型配置名（对应 `llm.json` 中的 key） |
+| `--model` | | 否 | `llm.yaml` | LLM 配置 YAML 文件路径（如 `flxa.yaml`） |
 | `--prompt-dir` | | 否 | `prompts` | Prompt 模板目录 |
 | `--limit` | | 否 | 无限制 | 限制分析的缺陷数量 |
 | `--bugid` | | 否 | | 只分析指定 MD5 ID 的缺陷 |
@@ -290,26 +290,30 @@ python3 Analysis.py --source <src> --summary func.json --sarif report.sarif -o r
 
 | 文件 | 用途 |
 |------|------|
-| `llm.json` | LLM 模型配置（model, api_base, api_key） |
+| `llm.yaml` | 默认 LLM 配置文件 |
+| `ds.yaml` / `flxa.yaml` | 模型配置文件（通过 `--model` 指定） |
 | `rules.json` | 缺陷类型词典（规则ID → 名称 + 描述） |
 | `prompts/analysis_all.txt` | 审计 Prompt 模板 |
 
-**`llm.json` 支持的模型配置示例：**
+**LLM 配置文件（YAML 格式），有 `openai_api_base` 用 OpenAI 接口，有 `anthropic_api_base` 用 Anthropic 接口：**
 
-```json
-{
-  "DeepSeek": {
-    "model": "deepseek-chat",
-    "api_base": "https://api.deepseek.com/v1",
-    "api_key": "sk-xxx"
-  },
-  "Aliyun_Qwen": {
-    "model": "qwen2.5-coder-32b-instruct",
-    "api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    "api_key": "sk-xxx"
-  }
-}
+OpenAI 兼容接口：
+```yaml
+llm:
+  model: "deepseek-v4-flash"
+  openai_api_base: "https://api.deepseek.com/v1"
+  api_key: "sk-xxx"
 ```
+
+Anthropic 接口：
+```yaml
+llm:
+  model: "claude-sonnet-4-6"
+  anthropic_api_base: "https://ai.valiantsec.com/tbe/anthropic"
+  api_key: "xxx"
+```
+
+通过 `--model` 指定配置文件路径（如 `--model flxa.yaml`）。不指定时默认使用 `llm.yaml`。
 
 ---
 

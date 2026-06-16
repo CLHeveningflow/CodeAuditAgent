@@ -1,35 +1,47 @@
-import json
+import yaml
+
+def _resolve_llm(llm: dict) -> dict | None:
+    if "openai_api_base" in llm:
+        provider = "openai"
+        api_base = llm["openai_api_base"]
+    elif "anthropic_api_base" in llm:
+        provider = "anthropic"
+        api_base = llm["anthropic_api_base"]
+    else:
+        return None
+    return {
+        "model": llm["model"],
+        "api_base": api_base,
+        "api_key": llm.get("api_key", ""),
+        "provider": provider,
+    }
 
 def get_model_info(provider_name):
-    with open('llm.json', 'r') as file:
-        llm_data = json.load(file)
+    with open(f'{provider_name}.yaml', 'r') as file:
+        config = yaml.safe_load(file)
 
-    provider_info = llm_data.get(provider_name)
-    if provider_info:
-        model = provider_info.get("model")
-        api_base = provider_info.get("api_base")
-        api_key = provider_info.get("api_key")
-        return {
-            "model": model,
-            "api_base": api_base,
-            "api_key": api_key
-        }
-    else:
-        return None
-    
+    llm = config.get("llm", {})
+    if llm:
+        info = _resolve_llm(llm)
+        if info:
+            return {
+                "model": info["model"],
+                "api_base": info["api_base"],
+                "api_key": info["api_key"],
+            }
+    return None
+
 def get_openai_model_info(provider_name):
-    with open('llm.json', 'r') as file:
-        llm_data = json.load(file)
+    with open(f'{provider_name}.yaml', 'r') as file:
+        config = yaml.safe_load(file)
 
-    provider_info = llm_data.get(provider_name)
-    if provider_info:
-        model = provider_info.get("model")
-        api_base = provider_info.get("api_base")
-        api_key = provider_info.get("api_key")
-        return {
-            "model": model,
-            "openai_api_base": api_base,
-            "openai_api_key": api_key
-        }
-    else:
-        return None
+    llm = config.get("llm", {})
+    if llm:
+        info = _resolve_llm(llm)
+        if info:
+            return {
+                "model": info["model"],
+                "openai_api_base": info["api_base"],
+                "openai_api_key": info["api_key"],
+            }
+    return None

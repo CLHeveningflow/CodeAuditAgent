@@ -5,6 +5,8 @@ import json
 import logging
 from pathlib import Path
 
+import yaml
+
 from agents.base import PipelineState
 from agents.orchestrator import AnalysisOrchestrator
 from llmtools.logger import setup_logging
@@ -56,7 +58,7 @@ def main():
                         help='Force re-parsing of source code even if summary exists')
 
     # LLM arguments
-    parser.add_argument('--model', help='Model config name from llm.json')
+    parser.add_argument('--model', help='Path to LLM config YAML file (e.g. "flxa.yaml")')
     parser.add_argument('--prompt-dir', default='prompts', help='Directory containing prompts')
 
     # Analysis arguments
@@ -106,17 +108,31 @@ def main():
     # Load LLM config (assistant mode only)
     llm_model_config = {}
     if args.mode == 'assistant':
-        llm_configs = load_json_config(os.path.join(base_dir, 'llm.json'))
-        if not llm_configs:
-            logger.error("Could not load llm.json")
+        model_path = args.model or os.path.join(base_dir, 'llm.yaml')
+        if not os.path.exists(model_path):
+            logger.error("LLM config file not found: %s", model_path)
             sys.exit(1)
-        if args.model not in llm_configs:
-            logger.error(
-                f"Model '{args.model}' not found in llm.json. "
-                f"Available: {list(llm_configs.keys())}"
-            )
+        with open(model_path, 'r', encoding='utf-8') as f:
+            llm = yaml.safe_load(f)['llm']
+
+        if 'openai_api_base' in llm:
+            provider = 'openai'
+            api_base = llm['openai_api_base']
+        elif 'anthropic_api_base' in llm:
+            provider = 'anthropic'
+            api_base = llm['anthropic_api_base']
+        else:
+            logger.error("LLM config must have openai_api_base or anthropic_api_base")
             sys.exit(1)
-        llm_model_config = llm_configs[args.model]
+
+        llm_model_config = {
+            'model': llm['model'],
+            'api_base': api_base,
+            'api_key': llm.get('api_key', ''),
+            'provider': provider,
+        }
+        logger.info("Loaded LLM config: provider=%s, model=%s, api_base=%s",
+                     provider, llm_model_config['model'], llm_model_config['api_base'])
 
     # Build PipelineState
     state = PipelineState(

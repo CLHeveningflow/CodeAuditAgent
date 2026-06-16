@@ -42,12 +42,17 @@ def _get_skip_list(weakness_des: dict, override: list | None = None) -> list:
 class LLMBackend:
     """LLM 薄封装，单轮调用。支持 OpenAI 兼容接口和 Anthropic。
 
-    llm.json 配置示例:
-        {"provider": "anthropic", "model": "claude-sonnet-4-6", "api_key": "..."}
-        {"model": "deepseek-chat", "api_base": "https://api.deepseek.com/v1", "api_key": "..."}
+    --model yaml 配置格式 (llm: 嵌套键, 有 openai_api_base 用 OpenAI 接口, 有 anthropic_api_base 用 Anthropic 接口):
+        llm:
+          model: "deepseek-v4-flash"
+          openai_api_base: "https://api.deepseek.com/v1"
+          api_key: "..."
 
-    provider 字段默认为 "openai"（兼容 ChatOpenAI）。
-    """
+        llm:
+          model: "claude-sonnet-4-6"
+          anthropic_api_base: "https://ai.valiantsec.com/tbe/anthropic"
+          api_key: "..."
+"""
 
     def __init__(self, model_config: dict):
         cfg = dict(model_config)

@@ -195,6 +195,31 @@ class AuditService:
         self._cache_put(result2)
         return result2
 
+    def audit_skip(self, bug_info: Bug_Info) -> AuditResult:
+        """对跳过规则执行切片并直接标记为正报，不调用 LLM。
+
+        Args:
+            bug_info: 待处理的缺陷信息。
+
+        Returns:
+            标记为 true_positive 的审计结果，confidence=1.0。
+        """
+        sliced = self._slicer.slice_bug(bug_info)
+        result = AuditResult(
+            bug_id=bug_info.id,
+            weakness=bug_info.weak,
+            verdict="true_positive",
+            confidence=1.0,
+            steps=[],
+            fix_suggestion=None,
+            missing_info="",
+            raw_response="",
+        )
+        self._set_position(result, sliced)
+        defect_desc = self._prompt_builder.get_defect_description(bug_info.weak)
+        self._finalize_result(result, sliced, defect_desc)
+        return result
+
     def _get_system_prompt(self, weakness: str) -> str:
         """按规则 ID 选择专用系统提示词，未匹配时 fallback 到通用提示词。"""
         return self._rule_prompts.get(weakness, self._default_prompt)

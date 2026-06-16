@@ -91,9 +91,6 @@ class AnalysisOrchestrator:
         logger.info(f"Processing {len(bug_infos)} bugs")
 
         for i, bug_info in enumerate(bug_infos):
-            if service.should_skip(bug_info.weak):
-                writer.add_skip()
-                continue
             if s.limit and s.processed_count >= s.limit:
                 logger.info(f"Limit of {s.limit} bugs reached. Stopping.")
                 break
@@ -103,6 +100,15 @@ class AnalysisOrchestrator:
                 f"[{s.processed_count}/{len(bug_infos)}] "
                 f"Bug {bug_info.id} ({bug_info.weak})"
             )
+
+            if service.should_skip(bug_info.weak):
+                try:
+                    result = service.audit_skip(bug_info)
+                    writer.add(result)
+                except Exception as e:
+                    logger.error(f"Error slicing skip-rule {bug_info.id}: {e}")
+                    writer.add_error(bug_info.id, str(e))
+                continue
 
             try:
                 result = service.audit(bug_info)
@@ -159,8 +165,6 @@ class AnalysisOrchestrator:
                 return s
 
         for i, bug_info in enumerate(bug_infos):
-            if service.should_skip(bug_info.weak):
-                continue
             if s.limit and s.processed_count >= s.limit:
                 break
 
@@ -169,6 +173,9 @@ class AnalysisOrchestrator:
                 f"[{s.processed_count}/{len(bug_infos)}] "
                 f"Bug {bug_info.id} ({bug_info.weak})"
             )
+
+            if service.should_skip(bug_info.weak):
+                continue
 
             try:
                 prompt = service.generate_prompt(bug_info)

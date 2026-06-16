@@ -47,8 +47,13 @@ def _run_assistant_mode(service, bug_infos, args, output_path, cache):
         idx = parse_bugs(args.bugs)[i] if args.bugs else i
 
         if service.should_skip(bug_info.weak):
-            logger.info("[%d] SKIP %s (%s)", idx, bug_info.id, bug_info.weak)
-            writer.add_skip()
+            logger.info("[%d] SKIP (true_positive by rule) %s (%s)", idx, bug_info.id, bug_info.weak)
+            try:
+                result = service.audit_skip(bug_info)
+                writer.add(result)
+            except Exception:
+                logger.exception("[%d] Error slicing skip-rule %s", idx, bug_info.id)
+                writer.add_error(bug_info.id, str(sys.exc_info()[1]))
             continue
 
         logger.info("[%d] Processing %s (%s)", idx, bug_info.id, bug_info.weak)

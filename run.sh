@@ -21,7 +21,7 @@ usage() {
     cat <<EOF
 Usage: $0 --source <dir> --report <path> [options]
 
-3-step LLMSA pipeline orchestration:
+3-step CodeAuditAgent pipeline orchestration:
   1. SourceSummarizer  → function_summary.json
   2. FormatConverter   → report.sarif
   3. Analysis          → final audit report

@@ -1,8 +1,8 @@
-# LLMSA — LLM-based Static Analysis Audit Tool
+# CodeAuditAgent — LLM-based Static Analysis Audit Tool
 
 ## 1. 项目概述
 
-**LLMSA** (LLM-based Static Analysis) 利用大语言模型对静态分析工具（SAST）输出的缺陷报告进行自动审计，判断每个缺陷是真报（True Positive）还是误报（False Positive）。
+**CodeAuditAgent** (LLM-based Static Analysis) 利用大语言模型对静态分析工具（SAST）输出的缺陷报告进行自动审计，判断每个缺陷是真报（True Positive）还是误报（False Positive）。
 
 核心流程：
 1. 解析源代码，提取函数/结构体摘要（Tree-sitter 或 Doxygen）
@@ -42,6 +42,15 @@ python3 Analysis.py \
   --sarif ./output/report.sarif \
   --output ./output/result.json \
   --limit 10
+
+# 或者
+python3 -m AuditService \
+  --source /path/to/source_code \
+  --summary ./output/function_summary.json \
+  --sarif ./output/report.sarif \
+  --output ./output/result.json \
+  --limit 10
+
 ```
 
 ### 2.3 仅生成 Prompt（不调用 LLM）
@@ -61,7 +70,7 @@ python3 Analysis.py \
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                       LLMSA 系统架构                              │
+│                       CodeAuditAgent 系统架构                              │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                 │
 │  ┌──────────────────┐   ┌──────────────────┐                    │
@@ -395,6 +404,6 @@ llm:
 参见 `CLAUDE.md`，核心原则：
 
 - **规则驱动 > LLM 驱动**：流程控制由规则决定，LLM 只做分析/研判
-- **独立模块零依赖**：SourceSummarizer、FormatConverter 可独立使用，不依赖 LLMSA 内部模块
+- **独立模块零依赖**：SourceSummarizer、FormatConverter 可独立使用，不依赖 CodeAuditAgent 内部模块
 - **中间产物可复用**：`function_summary.json` 和 `report.sarif` 可缓存，避免重复计算
 - **不引入额外 LLM 交互**：能一次调用的不拆多次，能规则决策的不让 LLM 决策

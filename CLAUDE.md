@@ -1,4 +1,4 @@
-# LLMSA 项目编码规范
+# CodeAuditAgent 项目编码规范
 
 ## 注释与文档
 
@@ -40,8 +40,8 @@ def foo(a: int, b: str) -> bool:
 ### 模块分层
 
 ```
-SourceSummarizer/   # 独立模块：源码 → function_summary.json (零 LLMSA 依赖)
-FormatConverter/    # 独立模块：SAST报告 → SARIF (零 LLMSA 依赖)
+SourceSummarizer/   # 独立模块：源码 → function_summary.json (零 CodeAuditAgent 依赖)
+FormatConverter/    # 独立模块：SAST报告 → SARIF (零 CodeAuditAgent 依赖)
 tools/              # 共享数据模型和工具函数
 agents/             # Pipeline Agent 层（调上面两个独立模块）
 llmtools/           # LLM 基础设施
@@ -58,7 +58,7 @@ llmtools/           # LLM 基础设施
 独立模块（SourceSummarizer, FormatConverter）：
 - `__init__.py` — 公开 API（一个主类）
 - `__main__.py` — CLI 入口 (`python -m ModuleName ...`)
-- 零 LLMSA 依赖，纯文件进/文件出
+- 零 CodeAuditAgent 依赖，纯文件进/文件出
 
 ## 数据格式约定
 

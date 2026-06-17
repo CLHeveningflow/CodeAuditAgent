@@ -1,7 +1,7 @@
 """SARIF v2.1.0 → Bug_Info 纯脚本
 
 确定性字段映射，无 LLM 依赖。
-位于 LLMSA 架构层，依赖 tools.DetectInfo 领域模型。
+位于 CodeAuditAgent 架构层，依赖 tools.DetectInfo 领域模型。
 
 Usage:
     from tools.sarif_to_buginfo import convert

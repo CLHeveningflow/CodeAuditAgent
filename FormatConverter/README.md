@@ -21,7 +21,7 @@ from FormatConverter import FormatConverter
 fc = FormatConverter()
 sarif = fc.convert("report.xml", "/path/to/source_code")
 
-# 再用 tools.sarif_to_buginfo 做 SARIF → Bug_Info 映射（LLMSA 架构层）
+# 再用 tools.sarif_to_buginfo 做 SARIF → Bug_Info 映射（CodeAuditAgent 架构层）
 from tools.sarif_to_buginfo import convert as sarif_to_buginfo
 bug_infos = sarif_to_buginfo(sarif)
 ```
@@ -58,7 +58,7 @@ bug_infos = sarif_to_buginfo(sarif)
 │ SARIF JSON  │     异常 → ConversionError
 └─────────────┘
 
-SARIF 后续映射（LLMSA 架构层）:
+SARIF 后续映射（CodeAuditAgent 架构层）:
   tools/sarif_to_buginfo.py → Bug_Info[]
 ```
 
@@ -134,7 +134,7 @@ FormatConverter/
     └── klocwork_to_sarif.py    # Klocwork JSON → SARIF
 ```
 
-## 与 LLMSA 集成
+## 与 CodeAuditAgent 集成
 
 `ReportParserAgent` 作为薄编排层调用 FormatConverter + sarif_to_buginfo：
 
@@ -151,4 +151,4 @@ class ReportParserAgent(BaseAgent):
 
 ## 独立使用
 
-FormatConverter 可脱离 LLMSA 独立使用，只需复制 `FormatConverter/` 目录到任意项目。
+FormatConverter 可脱离 CodeAuditAgent 独立使用，只需复制 `FormatConverter/` 目录到任意项目。

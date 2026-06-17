@@ -1,4 +1,4 @@
-"""Shared logging setup for LLMSA entry points.
+"""Shared logging setup for CodeAuditAgent entry points.
 
 Configures dual-handler logging:
 - Console (stderr): INFO level, simple format
